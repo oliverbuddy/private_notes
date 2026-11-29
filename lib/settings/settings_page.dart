@@ -956,6 +956,8 @@ class _SettingsPageState extends State<SettingsPage> {
       autoStatusLabel: _autoBackupStatusText(),
       folderLabel: backupFolderLabel(settings.externalBackupUri),
       lastBackupLabel: _backupStatusText(),
+      // 异步算：弹层先出来，附件占用算好后「立即备份」的说明再补上。
+      attachmentsBytes: repository.store.assetsBytes(),
     );
     if (action == null || !mounted) {
       return;
@@ -1012,7 +1014,10 @@ class _SettingsPageState extends State<SettingsPage> {
       if (!mounted) {
         return;
       }
-      _showSnack('备份失败：$error');
+      // 空间不足单独说明：用户知道该清什么，而不是一句「失败」。
+      _showSnack(
+        error is BackupSpaceException ? error.message : '备份失败：$error',
+      );
     } finally {
       if (mounted) {
         setState(() => _backingUp = false);

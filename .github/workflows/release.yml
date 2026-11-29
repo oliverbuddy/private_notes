@@ -53,8 +53,8 @@ jobs:
       - name: Build release APK
         run: |
           flutter pub get
-          # 按 ABI 拆包：合并包会把 Flutter 引擎和 Dart 产物各拷一份
-          # （两 ABI 合计 42MB 左右），拆开后单个安装包约 20MB。
+          # 按 ABI 拆包：合并包会把 Flutter 引擎和 Dart 产物各拷一份，
+          # 拆开后单个安装包更小（1.19.21 实测：arm64-v8a 13.7MB、armeabi-v7a 12.9MB）。
           # 只打真机用得到的两种 ABI；x86_64 只剩模拟器需要，一并去掉。
           # 混淆 + 符号表外置：Dart 符号名改成短名，安装包再小约 5%；
           # 符号文件必须随构建产物保存，否则线上崩溃堆栈无法还原。

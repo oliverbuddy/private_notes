@@ -5,6 +5,7 @@ import '../theme/app_theme.dart';
 import '../ui/app_field.dart';
 import '../ui/pressable.dart';
 import '../ui/show_sheet.dart';
+import '../util/attachment_limits.dart';
 import '../util/date_format.dart';
 
 /// 「备份与恢复」弹层里可以触发的动作。
@@ -97,6 +98,7 @@ Future<BackupAction?> showBackupMenu(
   required String autoStatusLabel,
   required String folderLabel,
   required String lastBackupLabel,
+  Future<int>? attachmentsBytes,
 }) {
   return showXiaojiSheet<BackupAction>(
     context: context,
@@ -164,11 +166,21 @@ Future<BackupAction?> showBackupMenu(
                     Navigator.of(sheetContext).pop(BackupAction.toggleEncrypt),
               ),
             _Hairline(colors: colors),
-            _ActionRow(
-              label: '立即备份',
-              subtitle: '存到应用内，含锁定笔记密文（只能在本机恢复）',
-              onTap: () =>
-                  Navigator.of(sheetContext).pop(BackupAction.backupNow),
+            // 附件会完整进备份（恢复是附件目录整体替换，不能排除）：告诉
+            // 用户附件占了多少，才知道备份为什么大、为什么提示空间不足。
+            FutureBuilder<int>(
+              future: attachmentsBytes,
+              builder: (BuildContext context, AsyncSnapshot<int> snapshot) {
+                const String base = '存到应用内，含锁定笔记密文（只能在本机恢复）';
+                return _ActionRow(
+                  label: '立即备份',
+                  subtitle: snapshot.hasData
+                      ? '$base · 附件占用 ${storageSizeLabel(snapshot.data!)}'
+                      : base,
+                  onTap: () =>
+                      Navigator.of(sheetContext).pop(BackupAction.backupNow),
+                );
+              },
             ),
             _ActionRow(
               label: '导出 zip（换机 / 归档）…',

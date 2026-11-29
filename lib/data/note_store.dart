@@ -12,6 +12,7 @@ import '../models/note.dart';
 import '../models/note_settings.dart';
 import '../security/security_service.dart';
 import '../util/app_info.dart';
+import '../util/attachment_limits.dart';
 import '../util/backup_crypto.dart';
 import '../util/date_format.dart';
 import '../util/native_zip.dart';
@@ -49,12 +50,22 @@ class NoteStore {
   }
 
   /// 测试或迁移时可以指定目录。
-  static Future<NoteStore> openAt(Directory directory) async {
+  ///
+  /// [cacheDirectory] 是应用缓存目录（源文件在里面时附件直接移动、不拷贝）；
+  /// 不传则运行时通过 path_provider 获取。
+  static Future<NoteStore> openAt(
+    Directory directory, {
+    Directory? cacheDirectory,
+  }) async {
     final store = NoteStore._(directory);
+    store._cacheDirectory = cacheDirectory;
     await store.ensureDirectories();
     await store._migrateLegacyTrash();
     return store;
   }
+
+  /// 应用缓存目录；为 null 时用 path_provider 现取（见 [_isInAppCache]）。
+  Directory? _cacheDirectory;
 
   Directory get notesDir => Directory(p.join(root.path, 'notes'));
 
@@ -727,6 +738,8 @@ class NoteStore {
   /// 因为导出面向换机/分享，密钥离开本设备就失效了。
   Future<File> createBackupFile({required String name}) async {
     await ensureDirectories();
+    // 空间不够就不开始：写一半失败既浪费时间，还会挤占日常存储。
+    await _ensureBackupSpace();
     final file = await _uniqueBackupFile(name);
     await file.parent.create(recursive: true);
     final tmp = File('${file.path}.tmp');
@@ -782,6 +795,56 @@ class NoteStore {
       await pruneManualBackups(keep: 5);
     }
     return file;
+  }
+
+  /// 备份之外还得给日常记笔记留的空间。
+  static const int _backupSpaceReserve = 64 * 1024 * 1024;
+
+  /// 剩余空间放不下一份备份时抛出，提示里带上需要多少、还剩多少。
+  ///
+  /// 备份不排除任何附件（恢复是附件目录整体替换，备份里少一个文件就会
+  /// 在恢复时删掉本地那份），所以只能靠「提前判断、不够就不开始」。
+  Future<void> _ensureBackupSpace() async {
+    final int? free = await freeBytes(root.path);
+    // 拿不到剩余空间（非 Android、通道不可用）：不拦，交给写入失败处理。
+    if (free == null || free <= 0) {
+      return;
+    }
+    final int needed = await backupSourceBytes();
+    if (needed + _backupSpaceReserve > free) {
+      throw BackupSpaceException(neededBytes: needed, freeBytes: free);
+    }
+  }
+
+  /// 备份包会装进去的文件总大小（排除规则与 [createBackupFile] 一致）。
+  Future<int> backupSourceBytes() async {
+    var total = 0;
+    await for (final entity in root.list(recursive: true, followLinks: false)) {
+      if (entity is! File) {
+        continue;
+      }
+      final String relative =
+          p.relative(entity.path, from: root.path).replaceAll('\\', '/');
+      if (relative.endsWith('.tmp') || _isExcludedArchivePath(relative)) {
+        continue;
+      }
+      total += await entity.length();
+    }
+    return total;
+  }
+
+  /// 全部附件占用的空间：备份弹层用它告诉用户「备份为什么这么大」。
+  Future<int> assetsBytes() async {
+    var total = 0;
+    if (!await assetsDir.exists()) {
+      return 0;
+    }
+    await for (final entity in assetsDir.list(recursive: true, followLinks: false)) {
+      if (entity is File) {
+        total += await entity.length();
+      }
+    }
+    return total;
   }
 
   /// 导出的临时 zip（写进 Xiaoji/tmp，保存到用户位置后由调用方删除）。
@@ -1117,27 +1180,50 @@ class NoteStore {
   /// 正常情况下导出结束会自己删；进程恰好在写盘瞬间被杀时才会留下
   /// 明文/zip 副本。启动时兜底清一遍，1 小时门槛避免误删正在用的文件。
   Future<void> cleanTempDir() async {
-    final directory = Directory(p.join(root.path, 'tmp'));
-    if (!await directory.exists()) {
-      return;
-    }
     final DateTime now = DateTime.now();
-    try {
-      await for (final entity in directory.list(followLinks: false)) {
-        if (entity is! File) {
+    final Directory directory = Directory(p.join(root.path, 'tmp'));
+    if (await directory.exists()) {
+      try {
+        await for (final entity in directory.list(followLinks: false)) {
+          await _deleteIfOlderThan(entity, now, const Duration(hours: 1));
+        }
+      } catch (_) {
+        // 目录被并发删除等异常：忽略，下次启动再清。
+      }
+    }
+    // 正文与附件目录里的 `.tmp`：保存、导入附件的原子写在进程被杀后会留下
+    // 残留。只清一小时前的，正在进行的写入不受影响。
+    for (final Directory dir in <Directory>[notesDir, assetsDir]) {
+      try {
+        if (!await dir.exists()) {
           continue;
         }
-        try {
-          final DateTime modified = await entity.lastModified();
-          if (now.difference(modified) >= const Duration(hours: 1)) {
-            await entity.delete(recursive: true);
+        await for (final entity in dir.list(recursive: true, followLinks: false)) {
+          if (entity is File && entity.path.endsWith('.tmp')) {
+            await _deleteIfOlderThan(entity, now, const Duration(hours: 1));
           }
-        } catch (_) {
-          // 单个残留文件删不掉不影响其它文件。
         }
+      } catch (_) {
+        // 同上：单个目录读不了不影响其它清理。
+      }
+    }
+  }
+
+  Future<void> _deleteIfOlderThan(
+    FileSystemEntity entity,
+    DateTime now,
+    Duration age,
+  ) async {
+    if (entity is! File) {
+      return;
+    }
+    try {
+      final DateTime modified = await entity.lastModified();
+      if (now.difference(modified) >= age) {
+        await entity.delete(recursive: true);
       }
     } catch (_) {
-      // 目录被并发删除等异常：忽略，下次启动再清。
+      // 单个残留文件删不掉不影响其它文件。
     }
   }
 
@@ -1181,13 +1267,28 @@ class NoteStore {
     }
   }
 
+  /// 大文件导入进度回调的门槛：低于它拷贝瞬间完成，不需要进度。
+  static const int _importProgressThreshold = 20 * 1024 * 1024;
+
   /// 把外部文件拷进笔记自己的附件目录，返回写进 markdown 的相对路径。
   ///
   /// 序号用「当前最大序号 + 1」而不是时间戳：`1.jpg` `2.jpg` 更可读，
   /// 也方便用户在「文件」App 里手动收拾。
+  ///
+  /// - 所有入口（编辑器插入、系统分享、「打开方式」）的大小上限都在这里
+  ///   统一判断：普通附件 200 MB、视频 2 GB，超限在拷贝之前就拦下；
+  /// - 源文件本来就在应用缓存里（文件选择器、相册、相机、系统分享都会先
+  ///   拷一份到缓存）时直接移动，不二次拷贝；
+  /// - 其余情况流式拷到临时文件、完成后改名：中途失败或进程被杀，不会
+  ///   留下半截附件。
+  ///
+  /// 超过 [_importProgressThreshold] 的文件通过 [onProgress] 回报进度，
+  /// [isCancelled] 返回 true 时中止并抛出 [AttachmentImportCancelled]。
   Future<String> importAttachment({
     required String noteId,
     required String sourcePath,
+    void Function(int copied, int total)? onProgress,
+    bool Function()? isCancelled,
   }) async {
     final directory = assetDirectoryOf(noteId);
     await directory.create(recursive: true);
@@ -1207,13 +1308,110 @@ class NoteStore {
       }
     }
 
+    final File source = File(sourcePath);
+    final int bytes = await source.length();
+    final int limit = attachmentLimitFor(sourcePath);
+    if (bytes > limit) {
+      throw AttachmentTooLargeException(bytes: bytes, limit: limit);
+    }
+
     var extension = p.extension(sourcePath).toLowerCase();
     if (extension.isEmpty) {
       extension = '.bin';
     }
     final fileName = '${maxIndex + 1}$extension';
-    await File(sourcePath).copy(p.join(directory.path, fileName));
-    return 'assets/$noteId/$fileName';
+    final String relative = 'assets/$noteId/$fileName';
+    final File target = File(p.join(directory.path, fileName));
+
+    if (await _isInAppCache(source.path)) {
+      try {
+        await source.rename(target.path);
+        return relative;
+      } on FileSystemException {
+        // 跨设备等罕见情况移动不了：退回拷贝。
+      }
+    }
+
+    final tmp = File('${target.path}.${_tmpSeq++}.tmp');
+    try {
+      if (bytes > _importProgressThreshold) {
+        await _copyWithProgress(
+          source,
+          tmp,
+          total: bytes,
+          onProgress: onProgress,
+          isCancelled: isCancelled,
+        );
+      } else {
+        await source.copy(tmp.path);
+      }
+      await tmp.rename(target.path);
+    } catch (_) {
+      // 失败不留半截文件（取消、磁盘满、进程外部中断由 cleanTempDir 兜底）。
+      try {
+        if (await tmp.exists()) {
+          await tmp.delete();
+        }
+      } catch (_) {
+        // 临时文件删不掉不影响把原始错误抛给上层。
+      }
+      rethrow;
+    }
+    return relative;
+  }
+
+  /// 源文件是否在应用自己的缓存目录里（是的话可以直接移动）。
+  Future<bool> _isInAppCache(String path) async {
+    final Directory? configured = _cacheDirectory;
+    final Directory cache;
+    if (configured != null) {
+      cache = configured;
+    } else {
+      try {
+        cache = await getTemporaryDirectory();
+      } catch (_) {
+        // 拿不到缓存目录（没有 path_provider、绑定未初始化）：一律按拷贝处理。
+        return false;
+      }
+    }
+    return p.isWithin(cache.path, path);
+  }
+
+  static const int _copyChunkSize = 1024 * 1024;
+
+  /// 分块流式拷贝：内存里始终只有 1 MB，2 GB 的视频也不会把内存打满。
+  Future<void> _copyWithProgress(
+    File source,
+    File target, {
+    required int total,
+    void Function(int copied, int total)? onProgress,
+    bool Function()? isCancelled,
+  }) async {
+    final RandomAccessFile input = await source.open();
+    try {
+      final RandomAccessFile output = await target.open(mode: FileMode.write);
+      try {
+        var copied = 0;
+        onProgress?.call(0, total);
+        while (copied < total) {
+          if (isCancelled?.call() ?? false) {
+            throw const AttachmentImportCancelled();
+          }
+          final Uint8List chunk = await input.read(_copyChunkSize);
+          if (chunk.isEmpty) {
+            break;
+          }
+          await output.writeFrom(chunk);
+          copied += chunk.length;
+          onProgress?.call(copied, total);
+        }
+        await output.flush();
+      } finally {
+        await output.close();
+      }
+    } finally {
+      await input.close();
+    }
   }
 
   /// 从导出 zip 恢复笔记与附件（导出结构对称：.md 平铺根目录、
@@ -2176,6 +2374,27 @@ enum BackupKind {
     }
     return BackupKind.auto;
   }
+}
+
+/// 剩余空间放不下一份备份（见 `NoteStore._ensureBackupSpace`）。
+class BackupSpaceException implements Exception {
+  const BackupSpaceException({
+    required this.neededBytes,
+    required this.freeBytes,
+  });
+
+  /// 备份包需要写入的数据量。
+  final int neededBytes;
+
+  /// 备份开始前分区的剩余空间。
+  final int freeBytes;
+
+  String get message =>
+      '空间不足，未备份：需要 ${storageSizeLabel(neededBytes)}，'
+      '可用 ${storageSizeLabel(freeBytes)}';
+
+  @override
+  String toString() => message;
 }
 
 /// 备份目录里的一份 zip。

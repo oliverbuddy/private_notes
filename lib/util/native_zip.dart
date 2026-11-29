@@ -54,6 +54,18 @@ Future<String?> saveFileToUser({
   });
 }
 
+/// 某个目录所在分区的剩余可用空间。
+///
+/// 原生通道不可用（测试、桌面）时返回 null，调用方跳过空间检查。
+Future<int?> freeBytes(String path) async {
+  try {
+    return await _channel
+        .invokeMethod<int>('freeBytes', <String, Object?>{'path': path});
+  } on MissingPluginException {
+    return null;
+  }
+}
+
 /// 读取备份包的摘要（manifest + 条目计数），不解压内容。
 ///
 /// 原生通道不可用（测试）时返回 null，调用方自行回退。

@@ -349,9 +349,11 @@ class NoteRepository extends ChangeNotifier {
           _lastBackupError = null;
           notifyListeners();
         }
-      } catch (_) {
+      } catch (error) {
         // 自动备份失败要能被用户看到，但不影响 App 正常使用。
-        _lastBackupError = '自动备份失败';
+        // 空间不足单独说明：用户知道该清什么，而不是一句「失败」。
+        _lastBackupError =
+            error is BackupSpaceException ? error.message : '自动备份失败';
         notifyListeners();
       }
       // 外置备份（用户开启了才有）：失败原因记录在

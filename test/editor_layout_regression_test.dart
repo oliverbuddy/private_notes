@@ -1913,19 +1913,21 @@ void main() {
 
       // 表头底色：深色下必须是「比页面亮一档」的 surface2。
       // pageAlt 在深色下是纯黑（设置页底色），拿来当表头会在正文里挖出一块黑条。
-      final List<Color?> fills = tester
-          .widgetList<DecoratedBox>(
-            find.descendant(
-              of: find.byType(Table),
-              matching: find.byType(DecoratedBox),
-            ),
-          )
-          .map<Color?>(
-            (DecoratedBox box) => (box.decoration as BoxDecoration).color,
-          )
-          .toList();
-      expect(fills, contains(AppColors.dark.surface2));
-      expect(fills, isNot(contains(AppColors.dark.pageAlt)));
+      // 底色画在整行（TableRow）上，单元格自己不再单独上色。
+      final Table table = tester.widget<Table>(find.byType(Table));
+      final BoxDecoration headerRow =
+          table.children.first.decoration! as BoxDecoration;
+      expect(headerRow.color, AppColors.dark.surface2);
+      expect(headerRow.color, isNot(AppColors.dark.pageAlt));
+      for (final TableRow row in table.children) {
+        for (final Widget cell in row.children) {
+          expect(
+            (cell as DecoratedBox).decoration,
+            const BoxDecoration(),
+            reason: '整行同一底色时单元格不应再单独上色，否则会露白',
+          );
+        }
+      }
 
       // 附件卡片：深色下用深色表面，不能沿用浅色底 + 深色字。
       final bool hasDarkCard = tester

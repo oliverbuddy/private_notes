@@ -22,6 +22,7 @@ class XiaojiSelectionToolbar extends StatefulWidget {
     required this.editorOps,
     required this.controls,
     this.onPaste,
+    this.onCopied,
   });
 
   final Key floatingToolbarKey;
@@ -31,6 +32,9 @@ class XiaojiSelectionToolbar extends StatefulWidget {
 
   /// 智能粘贴（Markdown / HTML）。为空时退回内核默认粘贴。
   final Future<bool> Function()? onPaste;
+
+  /// 复制 / 剪切之后的通知：页面借此重新探测剪贴板，刷新「粘贴」胶囊。
+  final VoidCallback? onCopied;
 
   @override
   State<XiaojiSelectionToolbar> createState() =>
@@ -86,6 +90,11 @@ class _XiaojiSelectionToolbarState extends State<XiaojiSelectionToolbar> {
       widget.controls.hideToolbar();
     }
 
+    void runAndNotify(VoidCallback action) {
+      run(action);
+      widget.onCopied?.call();
+    }
+
     return KeyedSubtree(
       key: widget.floatingToolbarKey,
       child: Padding(
@@ -94,11 +103,11 @@ class _XiaojiSelectionToolbarState extends State<XiaojiSelectionToolbar> {
           actions: <SelectionCapsuleAction>[
             SelectionCapsuleAction(
               localizations.copyButtonLabel,
-              () => run(widget.editorOps.copy),
+              () => runAndNotify(widget.editorOps.copy),
             ),
             SelectionCapsuleAction(
               localizations.cutButtonLabel,
-              () => run(widget.editorOps.cut),
+              () => runAndNotify(widget.editorOps.cut),
             ),
             SelectionCapsuleAction(localizations.pasteButtonLabel, () {
               final Future<bool> Function()? handler = widget.onPaste;

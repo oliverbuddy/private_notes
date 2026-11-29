@@ -1,5 +1,6 @@
 package com.xiaoji.xiaoji
 
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.ContentValues
 import android.content.Context
@@ -10,6 +11,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.StatFs
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.util.Log
@@ -40,7 +42,7 @@ class MainActivity : FlutterActivity() {
     private var pendingOpenMarkdown: Map<String, Any?>? = null
 
     /** 其他 App「用其他应用打开」送进来的 PDF：{name, path}（已拷到缓存），等 Dart 取走。 */
-    private var pendingOpenFile: Map<String, String>? = null
+    private var pendingOpenFile: Map<String, Any?>? = null
 
     private lateinit var backupBridge: BackupBridge
     private lateinit var securityBridge: SecurityBridge
@@ -105,8 +107,9 @@ class MainActivity : FlutterActivity() {
                     "saveImage" -> saveImage(call.argument<String>("path"), result)
                     "shareImage" -> shareImage(call.argument<String>("path"), result)
                     "openFile" -> openLocalFile(call.argument<String>("path"), result)
-                    "shareFile" -> shareAttachment(call.argument<String>("path"), result)
+                    "shareFile" -> shareAttachment(call.argument<String>("path"), call.argument<String>("title"), result)
                     "openUrl" -> openExternalUrl(call.argument<String>("url"), result)
+                    "freeBytes" -> result.success(freeBytesOf(call.argument<String>("path")))
                     "appInfo" -> appInfo(result)
                     // 主页返回：只把任务退到后台，不 finish() Activity。
                     // finish() 会卸载 Flutter 引擎，下次点图标就是冷启动；
@@ -178,9 +181,48 @@ class MainActivity : FlutterActivity() {
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "getHtml" -> result.success(readClipboardHtml())
+                    "peekClipboard" -> result.success(peekClipboard())
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    /**
+     * 探测剪贴板：只问有没有内容、是什么格式、何时复制，不取内容。
+     *
+     * Android 12+ 应用调用 getPrimaryClip() 时系统会弹「已读取剪贴板」提示，
+     * 而 hasPrimaryClip() / getPrimaryClipDescription() 不会。页面在打开、回前台、
+     * 键盘弹出时只需要知道「能不能粘贴」，一律走这里；真正读取只在用户主动
+     * 粘贴时发生。
+     *
+     * 没有窗口焦点时（Android 10+ 限制）按「没有内容」返回，由调用方稍后重试。
+     */
+    private fun peekClipboard(): Map<String, Any?> {
+        return try {
+            val manager = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            if (!manager.hasPrimaryClip()) {
+                mapOf("hasClip" to false)
+            } else {
+                val description = manager.primaryClipDescription
+                mapOf(
+                    "hasClip" to true,
+                    "hasText" to (description?.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN) == true),
+                    "hasHtml" to (description?.hasMimeType(ClipDescription.MIMETYPE_TEXT_HTML) == true),
+                    // 复制时间 API 26 起才有；更早的系统退回用标签区分内容。
+                    "stamp" to (
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            description?.timestamp
+                        } else {
+                            null
+                        }
+                        ),
+                    "label" to description?.label,
+                )
+            }
+        } catch (error: Exception) {
+            Log.w("XiaojiClipboard", "探测剪贴板失败", error)
+            mapOf("hasClip" to false)
+        }
     }
 
     /** 读取剪贴板第一项的 HTML；没有 HTML 风味时返回 null。 */
@@ -352,7 +394,7 @@ class MainActivity : FlutterActivity() {
      * 与 [openLocalFile] 共用 FileProvider 与 MIME 推断：Dart 侧已经把文件
      * 拷到缓存目录，这里只负责换成授权 URI 并拉起系统分享面板。
      */
-    private fun shareAttachment(path: String?, result: MethodChannel.Result) {
+    private fun shareAttachment(path: String?, title: String?, result: MethodChannel.Result) {
         if (path.isNullOrBlank()) {
             result.error("bad_args", "缺少文件路径", null)
             return
@@ -369,7 +411,7 @@ class MainActivity : FlutterActivity() {
                 putExtra(Intent.EXTRA_STREAM, uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            val chooser = Intent.createChooser(send, "分享附件")
+            val chooser = Intent.createChooser(send, title?.takeIf { it.isNotBlank() } ?: "分享附件")
             chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             startActivity(chooser)
             result.success(true)
@@ -573,7 +615,7 @@ class MainActivity : FlutterActivity() {
                     items.add(mapOf("kind" to "image", "path" to file.absolutePath))
                 }
             } else {
-                val file = copyUriToCache(uri, name)
+                val file = copyUriToCache(uri, name, importLimitFor(name, mime))
                 if (file == null) {
                     skipped++
                 } else {
@@ -690,14 +732,23 @@ class MainActivity : FlutterActivity() {
         } else {
             "file"
         }
+        // 大小上限：普通附件 200 MB，视频 2 GB（与 Dart 侧 importAttachment 同一套规则）。
+        val limit = importLimitFor(name, mime)
         val declaredSize = sizeOf(uri)
-        if (declaredSize != null && declaredSize > MAX_OPEN_FILE_BYTES) {
+        if (declaredSize != null && declaredSize > limit) {
             Log.w("XiaojiOpen", "文件过大，未导入：$name（$declaredSize 字节）")
-            pendingOpenFile = mapOf("name" to name, "error" to "too_large")
+            pendingOpenFile = mapOf("name" to name, "error" to "too_large", "limitBytes" to limit)
             return
         }
-        val file = copyUriToCache(uri, name)
+        // provider 不提供 SIZE 时，超限要到拷完才发现：这里记下来，
+        // 让 Dart 侧提示「超过上限」而不是含糊的「读取失败」。
+        var tooLarge = false
+        val file = copyUriToCache(uri, name, limit) { tooLarge = true }
         if (file == null) {
+            if (tooLarge) {
+                pendingOpenFile = mapOf("name" to name, "error" to "too_large", "limitBytes" to limit)
+                return
+            }
             Log.w("XiaojiOpen", "复制外部文件失败，未导入：$name")
             pendingOpenFile = mapOf("name" to name, "error" to "copy_failed")
             return
@@ -716,10 +767,16 @@ class MainActivity : FlutterActivity() {
      * 不直接把 content:// 交给预览页/系统查看器：微信等 App 给的是一次性
      * 临时读权限，进程重启或页面重建后就失效；缓存副本也避免长期持有外部授权。
      */
-    private fun copyUriToCache(uri: Uri, name: String): File? {
+    private fun copyUriToCache(
+        uri: Uri,
+        name: String,
+        limit: Long = importLimitFor(name, null),
+        onTooLarge: () -> Unit = {},
+    ): File? {
         val declaredSize = sizeOf(uri)
-        if (declaredSize != null && declaredSize > MAX_OPEN_FILE_BYTES) {
+        if (declaredSize != null && declaredSize > limit) {
             Log.w("XiaojiOpen", "文件过大，跳过预览：$name（$declaredSize 字节）")
+            onTooLarge()
             return null
         }
         return try {
@@ -737,15 +794,42 @@ class MainActivity : FlutterActivity() {
             input.use { source ->
                 target.outputStream().use { sink -> source.copyTo(sink) }
             }
-            if (target.length() == 0L || target.length() > MAX_OPEN_FILE_BYTES) {
+            if (target.length() == 0L) {
                 target.delete()
-                Log.w("XiaojiOpen", "文件为空或过大：$name")
+                Log.w("XiaojiOpen", "文件为空：$name")
+                null
+            } else if (target.length() > limit) {
+                target.delete()
+                Log.w("XiaojiOpen", "文件过大：$name")
+                onTooLarge()
                 null
             } else {
                 target
             }
         } catch (error: Exception) {
             Log.w("XiaojiOpen", "复制外部文件失败：$name", error)
+            null
+        }
+    }
+
+    /**
+     * 某个目录所在分区的剩余可用空间；目录不存在或读取失败时返回 null。
+     *
+     * 备份前用它判断「放不放得下」，不够就不开始，而不是写一半失败。
+     */
+    private fun freeBytesOf(path: String?): Long? {
+        if (path.isNullOrBlank()) {
+            return null
+        }
+        return try {
+            // StatFs 要求路径存在：目录被删时逐级向上找到存在的祖先。
+            var directory = File(path)
+            while (!directory.exists() && directory.parentFile != null) {
+                directory = directory.parentFile
+            }
+            StatFs(directory.absolutePath).availableBytes
+        } catch (error: Exception) {
+            Log.w("XiaojiStorage", "读取剩余空间失败", error)
             null
         }
     }
@@ -871,8 +955,22 @@ class MainActivity : FlutterActivity() {
         /** 单篇导入的 Markdown 体积上限：超过这个值多半是误分享的大文件。 */
         private const val MAX_MARKDOWN_BYTES = 5 * 1024 * 1024
 
-        /** 外部文件导入的体积上限：更大的文件拷贝与落盘都太慢。 */
+        /** 外部文件导入的体积上限：普通附件 200 MB，视频 2 GB。 */
         private const val MAX_OPEN_FILE_BYTES = 200L * 1024 * 1024
+        private const val MAX_VIDEO_BYTES = 2L * 1024 * 1024 * 1024
+
+        /** 按扩展名识别视频（部分 provider 的 MIME 不可靠）。 */
+        private val VIDEO_EXTENSIONS = setOf(
+            "mp4", "mov", "mkv", "avi", "webm", "3gp", "3g2", "m4v", "flv", "wmv",
+            "ts", "mts", "ogv",
+        )
+
+        /** 这个文件适用的大小上限：视频放宽到 2 GB，其余 200 MB。 */
+        private fun importLimitFor(name: String, mime: String?): Long {
+            val isVideo = mime?.startsWith("video/") == true ||
+                name.substringAfterLast('.', "").lowercase() in VIDEO_EXTENSIONS
+            return if (isVideo) MAX_VIDEO_BYTES else MAX_OPEN_FILE_BYTES
+        }
 
         /** 按扩展名识别图片（部分 provider 的 MIME 不可靠）。 */
         private val IMAGE_EXTENSIONS = setOf(

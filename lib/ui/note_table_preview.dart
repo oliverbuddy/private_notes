@@ -3,12 +3,14 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
+import 'table_columns.dart';
 
 /// 列表卡片里的表格预览。
 ///
-/// 正文第一块是表格时，列表里按**详情页的观感**画一张最多 5 行 × 4 列的
-/// 小表：表头淡底加粗、数据行正文色、列宽按内容分配（与详情一致，而不是
-/// 等分）、内容过长在格内换行。
+/// 正文第一块是表格时，列表里按**详情页的观感**画一张最多 5 行的小表：
+/// 表头淡底加粗、数据行正文色、列宽与详情页同一套算法（[TableColumnSizer]，
+/// 按内容分配、不是等分）。详情页放不下时靠横向滚动看后面的列，列表卡片
+/// 里不滚动：超出卡片宽度直接裁切，右缘渐隐提示后面还有列。
 class NoteTablePreview extends StatelessWidget {
   const NoteTablePreview({
     super.key,
@@ -20,6 +22,13 @@ class NoteTablePreview extends StatelessWidget {
   final List<List<String>> rows;
 
   final double maxWidth;
+
+  /// 单元格左右内边距：与详情页表格一致（见 `_tableCellDecorator` 同组的
+  /// `cellPadding`），两处列宽才会算出同一个结果。
+  static const double _cellHorizontalPadding = 10;
+
+  /// 右缘渐隐的宽度：只提示「后面还有」，不遮住可读内容。
+  static const double _fadeWidth = 24;
 
   @override
   Widget build(BuildContext context) {
@@ -34,17 +43,16 @@ class NoteTablePreview extends StatelessWidget {
     final TextStyle textStyle = TextStyle(
       fontSize: AppFontSize.body,
       height: 1.35,
-      letterSpacing: 0,
+      // 字距与详情页正文一致：列宽按它测算，两处才会算出同一个结果。
+      letterSpacing: 0.3,
       color: colors.text,
     );
-    // 列宽按内容分配：与详情页的 auto 表格一致（长文本列更宽）。
-    final List<double> weights = _contentWeights(columns, textStyle);
+    // 与详情页表格同一套外框：描边画在裁剪层外面 + 内容内缩 1px 再圆角
+    // 裁剪。Container 的 clipBehavior 会把 ClipPath 包在 DecoratedBox
+    // 内部，描边和裁剪边界重合，单元格背景会把描边整条压掉（实测
+    // 看起来「没有边框、没有圆角」）。
     return ConstrainedBox(
       constraints: BoxConstraints(maxWidth: maxWidth),
-      // 与详情页表格同一套外框：描边画在裁剪层外面 + 内容内缩 1px 再圆角
-      // 裁剪。Container 的 clipBehavior 会把 ClipPath 包在 DecoratedBox
-      // 内部，描边和裁剪边界重合，单元格背景会把描边整条压掉（实测
-      // 看起来「没有边框、没有圆角」）。
       child: DecoratedBox(
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(AppRadius.block),
@@ -54,42 +62,57 @@ class NoteTablePreview extends StatelessWidget {
           padding: const EdgeInsets.all(1),
           child: ClipRRect(
             borderRadius: BorderRadius.circular(AppRadius.block - 1),
-            child: Table(
-              border: TableBorder(
-                horizontalInside: BorderSide(color: colors.divider, width: 0.8),
-                verticalInside: BorderSide(color: colors.divider, width: 0.8),
-              ),
-              columnWidths: <int, TableColumnWidth>{
-                for (var i = 0; i < columns; i++)
-                  i: FlexColumnWidth(weights[i]),
-              },
-              children: <TableRow>[
-                for (var row = 0; row < rows.length; row++)
-                  TableRow(
-                    decoration: BoxDecoration(
-                      // 与编辑器表头同一套：浅色下 surface2 与 pageAlt 同色，
-                      // 深色下 surface2 比页面亮一档，不会变成纯黑条。
-                      color: row == 0 ? colors.surface2 : null,
+            child: LayoutBuilder(
+              builder: (BuildContext context, BoxConstraints constraints) {
+                final double available = constraints.hasBoundedWidth
+                    ? constraints.maxWidth
+                    : maxWidth;
+                final TableColumnLayout layout = _measure(
+                  columns,
+                  textStyle,
+                  available,
+                  textScaler: MediaQuery.textScalerOf(context),
+                  direction: Directionality.of(context),
+                );
+                final Widget table = SizedBox(
+                  width: layout.total,
+                  child: _buildTable(columns, textStyle, layout, colors),
+                );
+                if (!layout.overflows(available)) {
+                  return table;
+                }
+                // 裁到卡片宽度：左边对齐，右边超出的部分不显示。
+                return SizedBox(
+                  width: available,
+                  child: ShaderMask(
+                    blendMode: BlendMode.dstIn,
+                    shaderCallback: (Rect bounds) => LinearGradient(
+                      begin: Alignment.centerLeft,
+                      end: Alignment.centerRight,
+                      // 渐隐区最右端留一点不透明度：最右边一列仍隐约可见，
+                      // 用户才知道是「还有列」而不是表格到此为止。
+                      colors: const <Color>[
+                        Color(0xFFFFFFFF),
+                        Color(0xFFFFFFFF),
+                        Color(0x26FFFFFF),
+                      ],
+                      stops: <double>[
+                        0,
+                        ((available - _fadeWidth) / available).clamp(0, 1),
+                        1,
+                      ],
+                    ).createShader(bounds),
+                    child: ClipRect(
+                      child: OverflowBox(
+                        alignment: Alignment.topLeft,
+                        minWidth: layout.total,
+                        maxWidth: layout.total,
+                        child: table,
+                      ),
                     ),
-                    children: <Widget>[
-                      for (var column = 0; column < columns; column++)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 5,
-                          ),
-                          child: Text(
-                            column < rows[row].length ? rows[row][column] : '',
-                            style: textStyle.copyWith(
-                              fontWeight: row == 0
-                                  ? AppWeight.semibold
-                                  : AppWeight.regular,
-                            ),
-                          ),
-                        ),
-                    ],
                   ),
-              ],
+                );
+              },
             ),
           ),
         ),
@@ -97,20 +120,94 @@ class NoteTablePreview extends StatelessWidget {
     );
   }
 
-  /// 每列的内容权重（按最长一行文字宽度，最少 1）。
-  List<double> _contentWeights(int columns, TextStyle style) {
-    final List<double> weights = List<double>.filled(columns, 1);
-    for (final List<String> row in rows) {
+  Widget _buildTable(
+    int columns,
+    TextStyle textStyle,
+    TableColumnLayout layout,
+    AppColors colors,
+  ) {
+    return Table(
+      border: TableBorder(
+        horizontalInside: BorderSide(color: colors.divider, width: 0.8),
+        verticalInside: BorderSide(color: colors.divider, width: 0.8),
+      ),
+      columnWidths: <int, TableColumnWidth>{
+        for (var i = 0; i < columns; i++)
+          i: FixedColumnWidth(layout.widths[i]),
+      },
+      children: <TableRow>[
+        for (var row = 0; row < rows.length; row++)
+          TableRow(
+            decoration: BoxDecoration(
+              // 与编辑器表头同一套：浅色下 surface2 与 pageAlt 同色，
+              // 深色下 surface2 比页面亮一档，不会变成纯黑条。
+              color: row == 0 ? colors.surface2 : null,
+            ),
+            children: <Widget>[
+              for (var column = 0; column < columns; column++)
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: _cellHorizontalPadding,
+                    vertical: 5,
+                  ),
+                  child: Text(
+                    column < rows[row].length ? rows[row][column] : '',
+                    style: textStyle.copyWith(
+                      fontWeight: row == 0
+                          ? AppWeight.semibold
+                          : AppWeight.regular,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+      ],
+    );
+  }
+
+  /// 列宽：每列取最长一行的单行文字宽度，再交给共用的 [TableColumnSizer]。
+  ///
+  /// 测量时带上这一行实际的字重（表头 semibold）与系统字体缩放，和格子里的
+  /// `Text` 用同一套排版参数，算出的宽度才与详情页一致、放大字体时也不挤。
+  TableColumnLayout _measure(
+    int columns,
+    TextStyle style,
+    double available, {
+    required TextScaler textScaler,
+    required TextDirection direction,
+  }) {
+    const EdgeInsetsGeometry padding = EdgeInsets.symmetric(
+      horizontal: _cellHorizontalPadding,
+    );
+    final List<double> natural = List<double>.filled(columns, 0);
+    for (var r = 0; r < rows.length; r++) {
+      final List<String> row = rows[r];
+      final TextStyle rowStyle = style.copyWith(
+        fontWeight: r == 0 ? AppWeight.semibold : AppWeight.regular,
+      );
       for (var c = 0; c < row.length && c < columns; c++) {
         final TextPainter painter = TextPainter(
-          text: TextSpan(text: row[c], style: style),
-          textDirection: TextDirection.ltr,
+          text: TextSpan(text: row[c], style: rowStyle),
+          textDirection: direction,
+          textScaler: textScaler,
           maxLines: 1,
         )..layout();
-        weights[c] = math.max(weights[c], painter.maxIntrinsicWidth);
+        natural[c] = math.max(
+          natural[c],
+          painter.maxIntrinsicWidth + _cellHorizontalPadding * 2,
+        );
         painter.dispose();
       }
     }
-    return weights;
+    return TableColumnSizer.resolve(
+      naturalWidths: natural,
+      availableWidth: available,
+      minWidth: TableColumnSizer.minColumnWidthFor(
+        style,
+        padding,
+        textScaler: textScaler,
+      ),
+      columnCap: TableColumnSizer.columnCapFor(available),
+    );
   }
 }

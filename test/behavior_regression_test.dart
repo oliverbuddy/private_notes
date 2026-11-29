@@ -283,9 +283,10 @@ void main() {
     await tester.tap(find.text('删除标签'));
     // 删除要真实落盘（saveNote 是真实文件 I/O）：交替「让出真实时间」与
     // 「pump 冲刷微任务」，await 链才能一步步推进。
-    for (var i = 0; i < 6; i++) {
+    // 等到标签真的删掉为止（最多约 5 秒）：机器繁忙时固定等 240ms 会偶发超时。
+    for (var i = 0; i < 50 && repository.tags.isNotEmpty; i++) {
       await tester.runAsync(() async {
-        await Future<void>.delayed(const Duration(milliseconds: 40));
+        await Future<void>.delayed(const Duration(milliseconds: 100));
       });
       await _pumpFrames(tester, frames: 2);
     }

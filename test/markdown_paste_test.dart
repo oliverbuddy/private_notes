@@ -103,25 +103,20 @@ void main() {
   });
 
   group('shouldTreatImeInsertAsPaste', () {
-    test('快照过期时，结构明确的 Markdown 仍然拦截', () {
+    test('结构明确的 Markdown 拦截（不依赖任何剪贴板快照）', () {
       expect(
-        shouldTreatImeInsertAsPaste(
-          '# 标题\n\n正文一段足够长的内容用来判断',
-          clipboardText: '上一次复制的完全不同的内容，长度也够',
-          clipboardHtml: null,
-        ),
+        shouldTreatImeInsertAsPaste('# 标题\n\n正文一段足够长的内容用来判断'),
         isTrue,
       );
     });
 
-    test('快照过期时，多行纯文本也按粘贴处理', () {
+    test('多行文本按粘贴处理：输入法的换行不会出现在一次提交里', () {
       expect(
-        shouldTreatImeInsertAsPaste(
-          '第一段普通文字内容再长一点\n第二段普通文字内容再长一点',
-          clipboardText: '旧内容',
-        ),
+        shouldTreatImeInsertAsPaste('第一段普通文字内容再长一点\n第二段普通文字内容再长一点'),
         isTrue,
       );
+      // 多行不需要凑够 20 字。
+      expect(shouldTreatImeInsertAsPaste('第一段\n第二段'), isTrue);
     });
 
     test('短文本、单行普通输入不拦截', () {
@@ -130,35 +125,110 @@ void main() {
         shouldTreatImeInsertAsPaste('今天天气不错，我们出去走走吧'),
         isFalse,
       );
+      // 逐字输入：单个字一律不是粘贴，哪怕它是 Markdown 标记。
+      expect(shouldTreatImeInsertAsPaste('#'), isFalse);
+      expect(shouldTreatImeInsertAsPaste('-'), isFalse);
     });
 
-    test('与快照一致且有 HTML 时拦截', () {
-      const String text = '一段被复制过的正文内容，长度肯定超过二十个字符阈值';
-      expect(
-        shouldTreatImeInsertAsPaste(
-          text,
-          clipboardText: text,
-          clipboardHtml: '<p>$text</p>',
-        ),
-        isTrue,
-      );
+    test('短 Markdown（单条待办、短标题）也拦截', () {
+      expect(shouldTreatImeInsertAsPaste('- [ ] 买菜'), isTrue);
+      expect(shouldTreatImeInsertAsPaste('# 标题'), isTrue);
     });
 
-    test('与快照一致的短 Markdown（单条待办）也拦截', () {
+    test('单行的普通列表项不拦截（弱信号至少两处）', () {
+      expect(shouldTreatImeInsertAsPaste('- 买菜'), isFalse);
+      expect(shouldTreatImeInsertAsPaste('- 买菜\n- 买菜'), isTrue);
+    });
+
+    test('没有 Markdown 结构的长文本不拦截：按普通文本交给输入法', () {
       expect(
-        shouldTreatImeInsertAsPaste(
-          '- [ ] 买菜',
-          clipboardText: '- [ ] 买菜',
-        ),
-        isTrue,
+        shouldTreatImeInsertAsPaste('一段被复制过的正文内容，长度肯定超过二十个字符阈值'),
+        isFalse,
       );
     });
   });
 
-  group('clipboardTextsMatch', () {
-    test('忽略空白与换行差异', () {
-      expect(clipboardTextsMatch('a b\nc', 'ab c'), isTrue);
-      expect(clipboardTextsMatch('abc', 'xyz'), isFalse);
+  group('ClipboardPeek', () {
+    test('没有内容时 hasContent 为 false', () {
+      expect(ClipboardPeek.fromMap(null).hasContent, isFalse);
+      expect(ClipboardPeek.fromMap(<Object?, Object?>{'hasClip': false}).hasContent, isFalse);
+      expect(
+        ClipboardPeek.fromMap(<Object?, Object?>{'hasClip': true}).hasContent,
+        isFalse,
+      );
+    });
+
+    test('有文本或 HTML 都算有内容', () {
+      expect(
+        ClipboardPeek.fromMap(<Object?, Object?>{'hasClip': true, 'hasText': true}).hasContent,
+        isTrue,
+      );
+      expect(
+        ClipboardPeek.fromMap(<Object?, Object?>{'hasClip': true, 'hasHtml': true}).hasContent,
+        isTrue,
+      );
+    });
+
+    test('身份 = 复制时间 + 名称；复制时间缺失时退回名称', () {
+      expect(
+        ClipboardPeek.fromMap(<Object?, Object?>{'hasClip': true, 'hasText': true, 'stamp': 10, 'label': 'x'}).id,
+        '10|x',
+      );
+      expect(
+        ClipboardPeek.fromMap(<Object?, Object?>{'hasClip': true, 'hasText': true}).id,
+        'null|',
+      );
+    });
+  });
+
+  group('shouldShowPasteCapsule', () {
+    const ClipboardPeek text = ClipboardPeek(hasText: true, hasHtml: false, stamp: 7, label: null);
+    const ClipboardPeek empty = ClipboardPeek(hasText: false, hasHtml: false, stamp: null, label: null);
+
+    bool show({
+      bool editing = true,
+      bool keyboardVisible = true,
+      bool panelOpen = false,
+      ClipboardPeek? peek = text,
+      String? consumedId,
+    }) {
+      return shouldShowPasteCapsule(
+        editing: editing,
+        keyboardVisible: keyboardVisible,
+        panelOpen: panelOpen,
+        peek: peek,
+        consumedId: consumedId,
+      );
+    }
+
+    test('四个条件都满足时显示', () {
+      expect(show(), isTrue);
+    });
+
+    test('不在编辑态不显示', () {
+      expect(show(editing: false), isFalse);
+    });
+
+    test('键盘收起不显示', () {
+      expect(show(keyboardVisible: false), isFalse);
+    });
+
+    test('工具栏子面板展开时不显示', () {
+      expect(show(panelOpen: true), isFalse);
+    });
+
+    test('剪贴板没有内容不显示', () {
+      expect(show(peek: null), isFalse);
+      expect(show(peek: empty), isFalse);
+    });
+
+    test('同一段内容粘贴过就不再显示', () {
+      expect(show(consumedId: text.id), isFalse);
+    });
+
+    test('剪贴板换了新内容重新显示', () {
+      const ClipboardPeek next = ClipboardPeek(hasText: true, hasHtml: false, stamp: 8, label: null);
+      expect(show(peek: next, consumedId: text.id), isTrue);
     });
   });
 

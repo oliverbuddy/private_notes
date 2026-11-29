@@ -9,6 +9,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:follow_the_leader/follow_the_leader.dart' show LeaderLink;
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:path/path.dart' as p;
 import 'package:super_editor/super_editor.dart';
 
 import '../../models/note.dart';
@@ -26,12 +27,15 @@ import '../../ui/content_frame.dart';
 import '../../ui/quote_block.dart';
 import '../../ui/show_sheet.dart';
 import '../../ui/snack.dart';
+import '../../ui/table_columns.dart';
 import '../../ui/tag_chip.dart';
+import '../../util/attachment_limits.dart';
 import '../../util/media_saver.dart';
 import '../../util/attachment_viewer.dart';
 import '../markdown_toolbar.dart';
 import '../markdown_view.dart';
 import '../note_image_share.dart';
+import '../note_markdown_share.dart';
 import '../link_editor_sheet.dart';
 import '../tag_editor_sheet.dart';
 import 'kernel_commands.dart';
@@ -229,9 +233,15 @@ class _NewEditorPageState extends State<NewEditorPage>
   /// 输入法层粘贴拦截器：覆盖 Gboard 剪贴板建议这条路径。
   late final PasteImeDecorator _pasteImeDecorator;
 
-  /// 当前剪贴板快照：用于识别「这次 IME 插入其实就是粘贴」。
-  String? _clipboardText;
-  String? _clipboardHtml;
+  /// 最近一次剪贴板探测结果（不读内容）。决定「粘贴」胶囊是否出现。
+  ///
+  /// 页面不再缓存剪贴板内容：主动读取会让 Android 12+ 在打开笔记、回前台、
+  /// 键盘弹出时都弹「已读取剪贴板」。现在只在用户真正粘贴时才读取。
+  ClipboardPeek? _clipboardPeek;
+
+  /// 已经粘贴过的那一段内容的身份：同一段内容不再显示「粘贴」胶囊，
+  /// 直到剪贴板换了新内容。
+  String? _consumedClipboardId;
 
   /// 防止一次粘贴触发多轮解析。
   bool _handlingImePaste = false;
@@ -255,6 +265,7 @@ class _NewEditorPageState extends State<NewEditorPage>
       editorOps: _ops,
       controls: _androidControls,
       onPaste: _pasteFromClipboard,
+      onCopied: _peekClipboard,
     ),
   );
 
@@ -355,7 +366,7 @@ class _NewEditorPageState extends State<NewEditorPage>
       onPaste: _handleImePaste,
     );
     _editorFocus.addListener(_onEditorFocusChanged);
-    _refreshClipboardSnapshot();
+    _peekClipboard();
     _commands = KernelCommands(
       editor: _editor,
       document: _document,
@@ -576,6 +587,7 @@ class _NewEditorPageState extends State<NewEditorPage>
     }
     _activeCommands.dispose();
     _editing.dispose();
+    _importProgress.dispose();
     _canUndo.dispose();
     _canRedo.dispose();
     _documentEmpty.dispose();
@@ -657,10 +669,10 @@ class _NewEditorPageState extends State<NewEditorPage>
     if (ime > previous) {
       _endImeCollapse();
       _scheduleCaretFollow();
-      // 键盘弹出说明用户要输入了：快照还空着就再读一次（切应用复制后
-      // 立刻回来粘贴时，resumed 那次读可能还没拿到焦点）。
-      if (_clipboardText == null || _clipboardText!.isEmpty) {
-        _refreshClipboardSnapshot();
+      // 键盘弹出说明用户要输入了：还没探测到剪贴板内容就再探一次（切应用
+      // 复制后立刻回来粘贴时，resumed 那次探测可能还没拿到焦点）。
+      if (_clipboardPeek == null || !_clipboardPeek!.hasContent) {
+        _peekClipboard();
       }
       return;
     }
@@ -873,8 +885,9 @@ class _NewEditorPageState extends State<NewEditorPage>
       _saveDebounce?.cancel();
       _flushSave();
     } else if (state == AppLifecycleState.resumed) {
-      // 从浏览器/微信切回来，剪贴板已经变了：刷新快照，键盘粘贴才能识别。
-      _refreshClipboardSnapshot();
+      // 从浏览器/微信切回来，剪贴板很可能变了：重新探测，「粘贴」胶囊
+      // 才会跟着出现。只探测、不读取，不会弹系统提示。
+      _peekClipboard();
     }
   }
 
@@ -1870,6 +1883,9 @@ class _NewEditorPageState extends State<NewEditorPage>
       case 'shareImage':
         await _shareAsImage();
         break;
+      case 'shareMarkdown':
+        await _shareAsMarkdown();
+        break;
       case 'tags':
         await _editTags();
         break;
@@ -2064,16 +2080,53 @@ class _NewEditorPageState extends State<NewEditorPage>
     await Clipboard.setData(
       ClipboardData(text: serializeDocumentToXiaojiMarkdown(_document)),
     );
+    // 应用内复制后剪贴板变了：重新探测，「粘贴」胶囊随之出现。
+    await _peekClipboard();
     if (mounted) {
       showSnack(context, message: '已复制到剪贴板');
     }
   }
+
+  /// 把正文作为 `.md` 文件交给系统分享面板。
+  ///
+  /// 文件内容就是正文的原始 Markdown 源码：不带 frontmatter、不加落款、
+  /// 不弹提示。先把未落盘的编辑写回，分享的内容与保存的完全一致。
+  Future<void> _shareAsMarkdown() async {
+    if (_documentEmpty.value) {
+      _showHint('空白笔记没有可分享的内容');
+      return;
+    }
+    await _flushSave();
+    if (!mounted) {
+      return;
+    }
+    final String body = serializeDocumentToXiaojiMarkdown(_document);
+    try {
+      final bool shared =
+          await shareNoteAsMarkdown(body: body, title: _currentNote.title);
+      if (!shared && mounted) {
+        _showHint('当前设备不支持分享文件');
+      }
+    } catch (error) {
+      if (mounted) {
+        _showHint('分享失败：$error');
+      }
+    }
+  }
+
+  /// 长图模式：为 true 时宽表换行显示完整（见 [TableLayoutScope]）。
+  ///
+  /// 只在渲染分享长图的那一帧为 true，渲染完立刻切回。
+  bool _shareTableFit = false;
 
   /// 把当前详情渲染成整篇长图并调起系统分享。
   ///
   /// 直接取详情页文档布局的渲染对象（`_documentLayoutKey`），所以分享图与
   /// 详情是同一份排版：列宽、换行、表格、代码块、图片全部一致，而不是另外
   /// 用 Markdown 再渲染一遍（那样宽度不同会导致每行字数不一致、表格丢失）。
+  ///
+  /// 唯一的例外是超出正文宽的表格：详情里它靠横向滚动看后面的列，长图截
+  /// 不到屏幕外的内容，所以渲染前切到长图模式让它换行显示完整。
   Future<void> _shareAsImage() async {
     if (_documentEmpty.value) {
       _showHint('空白笔记没有可分享的内容');
@@ -2083,6 +2136,7 @@ class _NewEditorPageState extends State<NewEditorPage>
     // 分享图里不应出现光标/选区高亮：先失焦并清空选区，再等这一帧画完。
     FocusManager.instance.primaryFocus?.unfocus();
     _composer.clearSelection();
+    setState(() => _shareTableFit = true);
     await WidgetsBinding.instance.endOfFrame;
     if (!mounted) {
       return;
@@ -2103,6 +2157,10 @@ class _NewEditorPageState extends State<NewEditorPage>
     } catch (error) {
       if (mounted) {
         _showHint('分享失败：$error');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _shareTableFit = false);
       }
     }
   }
@@ -2137,49 +2195,55 @@ class _NewEditorPageState extends State<NewEditorPage>
 
   void _onEditorFocusChanged() {
     if (_editorFocus.hasFocus) {
-      _refreshClipboardSnapshot();
+      _peekClipboard();
     }
   }
 
-  /// 缓存剪贴板内容（纯文本 + HTML），供 IME 粘贴识别使用。
+  /// 探测剪贴板（不读内容），刷新「粘贴」胶囊的显隐。
   ///
-  /// Android 10+ 只有持有窗口焦点的应用才能读剪贴板：`resumed` 回调触发时
-  /// 焦点往往还没回来，第一次读会拿到空字符串。空了就短延迟重试，
-  /// 否则快照一直是空的，键盘粘贴永远识别不了。
-  Future<void> _refreshClipboardSnapshot({int attempt = 0}) async {
-    try {
-      final ClipboardContent content = await const ClipboardReader().read();
+  /// Android 10+ 只有持有窗口焦点的应用才能访问剪贴板：`resumed` 回调触发
+  /// 时焦点往往还没回来，第一次探测会得到「没有内容」。空了就短延迟重试。
+  Future<void> _peekClipboard({int attempt = 0}) async {
+    final ClipboardPeek? peek = await const ClipboardReader().peek();
+    // 通道不可用：保持原状，不重试（重试只会重复报错）。
+    if (!mounted || peek == null) {
+      return;
+    }
+    if (!peek.hasContent && attempt < 3) {
+      await Future<void>.delayed(const Duration(milliseconds: 250));
       if (!mounted) {
         return;
       }
-      if (content.text.isEmpty && attempt < 3) {
-        await Future<void>.delayed(const Duration(milliseconds: 250));
-        if (!mounted) {
-          return;
-        }
-        await _refreshClipboardSnapshot(attempt: attempt + 1);
-        return;
-      }
-      _clipboardText = content.text;
-      _clipboardHtml = content.html;
-    } catch (error) {
-      debugPrint('读取剪贴板快照失败: $error');
+      await _peekClipboard(attempt: attempt + 1);
+      return;
     }
+    setState(() => _clipboardPeek = peek);
+  }
+
+  /// 用户粘贴过当前这段内容：胶囊收起，直到剪贴板换新内容。
+  ///
+  /// 粘贴后重新探测一次拿最新身份：粘贴与探测之间剪贴板若被别处改写，
+  /// 新内容仍会正常提示。
+  Future<void> _markClipboardConsumed() async {
+    final ClipboardPeek? peek = await const ClipboardReader().peek();
+    if (!mounted || peek == null) {
+      return;
+    }
+    setState(() {
+      _clipboardPeek = peek;
+      _consumedClipboardId = peek.hasContent ? peek.id : null;
+    });
   }
 
   /// 一次 IME 插入是否等价于「粘贴当前剪贴板」。
   ///
-  /// 判定逻辑在 [shouldTreatImeInsertAsPaste]（可单测）：除了和快照对得上，
-  /// 快照过期但插入文本本身结构明确时也拦截 —— 否则只能退出重进才解析。
+  /// 判定逻辑在 [shouldTreatImeInsertAsPaste]（可单测）：只看插入的文本
+  /// 本身有没有 Markdown 结构或换行，不依赖剪贴板快照。
   bool _shouldInterceptImePaste(String inserted) {
     if (_handlingImePaste) {
       return false;
     }
-    return shouldTreatImeInsertAsPaste(
-      inserted,
-      clipboardText: _clipboardText,
-      clipboardHtml: _clipboardHtml,
-    );
+    return shouldTreatImeInsertAsPaste(inserted);
   }
 
   /// 键盘粘贴：必须同步完成。
@@ -2187,8 +2251,8 @@ class _NewEditorPageState extends State<NewEditorPage>
   /// 输入法上报「插入 = 剪贴板内容」后，如果这里只 return、稍后再异步改文档，
   /// 系统输入法会继续按「已粘贴」的文本上报位置，与文档结构错位
   /// （实测抛 `No such document position in the IME content`）。
-  /// 所以直接拿页面缓存的剪贴板快照同步解析；解析不了返回 false，
-  /// 交回输入法默认粘贴。
+  /// 所以同步解析来不及读剪贴板，直接拿插入的纯文本按 Markdown 结构解析；
+  /// 解析不了返回 false，交回输入法默认粘贴。
   bool _handleImePaste(String inserted) {
     if (_handlingImePaste) {
       return false;
@@ -2203,15 +2267,7 @@ class _NewEditorPageState extends State<NewEditorPage>
     }
     _handlingImePaste = true;
     try {
-      final String? snapshot = _clipboardText;
-      // 只有快照确实对应这次插入时才用它的 HTML，否则 HTML 属于上一次
-      // 复制的内容，会把无关排版套进来。
-      final bool fromSnapshot = snapshot != null &&
-          snapshot.trim().isNotEmpty &&
-          clipboardTextsMatch(inserted.trim(), snapshot.trim());
-      final ClipboardContent content = fromSnapshot
-          ? ClipboardContent(text: snapshot, html: _clipboardHtml)
-          : ClipboardContent(text: inserted);
+      final ClipboardContent content = ClipboardContent(text: inserted);
       final bool handled = MarkdownPaster(
         editor: _editor,
         document: _document,
@@ -2221,6 +2277,8 @@ class _NewEditorPageState extends State<NewEditorPage>
       if (handled) {
         _lastImePasteAt = DateTime.now();
         _notifyMarkdownPaste();
+        // 这就是用户的一次粘贴：胶囊收起，避免同一段内容再提示一遍。
+        _markClipboardConsumed();
       }
       return handled;
     } catch (error, stack) {
@@ -2263,7 +2321,11 @@ class _NewEditorPageState extends State<NewEditorPage>
   /// 输入法完成粘贴的时间：⌘V 若晚到，不再重复插入。
   DateTime? _lastImePasteAt;
 
-  /// 长按菜单「粘贴」：优先按 Markdown / HTML 解析成块，失败退回默认粘贴。
+  /// 用户主动粘贴：「粘贴」胶囊与长按菜单「粘贴」共用这一条路径。
+  ///
+  /// 这是全页唯一真正读取剪贴板的地方（Android 12+ 系统会在此时弹一次
+  /// 「已读取剪贴板」，属于用户主动操作，无法也不必避免）。优先按
+  /// Markdown / HTML 解析成块，失败退回默认粘贴。
   Future<bool> _pasteFromClipboard() async {
     // 输入法刚刚同步处理过这次粘贴（IME 先到、⌘V 后到）：不重复插入。
     final DateTime? imeAt = _lastImePasteAt;
@@ -2293,7 +2355,16 @@ class _NewEditorPageState extends State<NewEditorPage>
       _ops.paste();
       _scheduleInlineMarkdownSweep();
       return false;
+    } finally {
+      // 粘贴过（无论走哪条分支）都不再提示同一段内容。
+      await _markClipboardConsumed();
     }
+  }
+
+  /// 点「粘贴」胶囊：把焦点和光标放回正文再粘贴，胶囊不抢焦点。
+  Future<void> _tapPasteCapsule() async {
+    _restoreEditingSelection();
+    await _pasteFromClipboard();
   }
 
   /// 工具栏「标签」入口：弹层关闭后把焦点和键盘交还编辑器，
@@ -2608,6 +2679,12 @@ class _NewEditorPageState extends State<NewEditorPage>
     }
   }
 
+  /// 大文件导入进度（0~1）；null 表示当前没有进行中的导入。
+  final ValueNotifier<double?> _importProgress = ValueNotifier<double?>(null);
+
+  /// 用户点了「取消」之后、导入循环注意到之前先记在这里。
+  bool _importCancelled = false;
+
   /// 选图（拍照/相册）→ 拷进附件目录 → 插入图片块。
   Future<void> _pickImage(ImageSource source) async {
     try {
@@ -2633,11 +2710,8 @@ class _NewEditorPageState extends State<NewEditorPage>
   /// 把指定路径的图片拷进附件目录并插入图片块。
   Future<void> _insertImageFromPath(String sourcePath) async {
     try {
-      final relative = await widget.repository.store.importAttachment(
-        noteId: widget.note.id,
-        sourcePath: sourcePath,
-      );
-      if (!mounted) {
+      final String? relative = await _importAsset(sourcePath);
+      if (!mounted || relative == null) {
         return;
       }
       // 选择器/拖拽可能把焦点和选区抢走：插入前把快照选区还回来，
@@ -2660,11 +2734,8 @@ class _NewEditorPageState extends State<NewEditorPage>
   /// 把指定路径的文件拷进附件目录并插入附件行。
   Future<void> _insertAttachmentFromPath(String sourcePath, String name) async {
     try {
-      final relative = await widget.repository.store.importAttachment(
-        noteId: widget.note.id,
-        sourcePath: sourcePath,
-      );
-      if (!mounted) {
+      final String? relative = await _importAsset(sourcePath);
+      if (!mounted || relative == null) {
         return;
       }
       _restoreEditingSelection();
@@ -2676,6 +2747,71 @@ class _NewEditorPageState extends State<NewEditorPage>
       }
       showSnack(context, message: '插入附件失败：$error');
     }
+  }
+
+  /// 所有附件入口共用的导入：带进度与取消，超限和取消给出明确结果。
+  ///
+  /// 返回相对路径；超限或被取消时已经提示过，返回 null，调用方不再插入。
+  Future<String?> _importAsset(String sourcePath) async {
+    _importCancelled = false;
+    try {
+      return await widget.repository.store.importAttachment(
+        noteId: widget.note.id,
+        sourcePath: sourcePath,
+        onProgress: (int copied, int total) {
+          // 大文件导入期间用户可能已经离开页面，notifier 随页面释放。
+          if (!mounted) {
+            return;
+          }
+          _importProgress.value = total <= 0 ? 1.0 : copied / total;
+        },
+        isCancelled: () => _importCancelled,
+      );
+    } on AttachmentTooLargeException catch (error) {
+      _restoreEditingSelection();
+      if (mounted) {
+        showSnack(context, message: error.message(p.basename(sourcePath)));
+      }
+      return null;
+    } on AttachmentImportCancelled {
+      _restoreEditingSelection();
+      if (mounted) {
+        showSnack(context, message: '已取消导入');
+      }
+      return null;
+    } finally {
+      if (mounted) {
+        _importProgress.value = null;
+      }
+    }
+  }
+
+  /// 大文件导入中：顶部居中一个「正在导入 43% · 取消」胶囊。
+  ///
+  /// 只在超过进度门槛的文件上出现（小文件瞬间完成，不需要它）。
+  Widget _buildImportProgress() {
+    return ValueListenableBuilder<double?>(
+      valueListenable: _importProgress,
+      builder: (BuildContext context, double? progress, Widget? _) {
+        if (progress == null) {
+          return const SizedBox.shrink();
+        }
+        return Positioned(
+          top: 12,
+          left: 0,
+          right: 0,
+          child: Center(
+            child: SelectionCapsule(
+              key: const ValueKey<String>('import-progress'),
+              actions: <SelectionCapsuleAction>[
+                SelectionCapsuleAction('正在导入 ${(progress * 100).round()}%', () {}),
+                SelectionCapsuleAction('取消', () => _importCancelled = true),
+              ],
+            ),
+          ),
+        );
+      },
+    );
   }
 
   /// 文件附件：拷进附件目录 → 插入 `[文件名](相对路径)` 链接行。
@@ -2819,7 +2955,11 @@ class _NewEditorPageState extends State<NewEditorPage>
                             children: <Widget>[
                               SuperEditorAndroidControlsScope(
                                 controller: _androidControls,
-                                child: _buildEditor(colors, contentWidth),
+                                // 长图模式标记：分享前切到「宽表换行」，渲染完切回。
+                                child: TableLayoutScope(
+                                  fitToWidth: _shareTableFit,
+                                  child: _buildEditor(colors, contentWidth),
+                                ),
                               ),
                               // 空文档占位提示（新建小记时的 tip）。
                               // 不拦截点击：点它应该像点正文一样把光标放进来。
@@ -2877,7 +3017,67 @@ class _NewEditorPageState extends State<NewEditorPage>
             // 工具条浮层：贴键盘上沿；空白处 Listener 吞事件，防止穿透
             // 挪光标（旧版实测的坑）。
             _buildToolbar(imeInset, contentWidth),
+            // 「粘贴」胶囊：浮在工具条上方左侧，有可粘贴的新内容时才出现。
+            _buildPasteCapsule(imeInset, contentWidth),
+            // 大文件导入进度：顶部居中，只在导入进行中存在。
+            _buildImportProgress(),
           ],
+        ),
+      ),
+    );
+  }
+
+  /// 微信式「粘贴」胶囊：键盘弹出、剪贴板有还没粘贴过的内容时出现在工具条
+  /// 上方左侧。点一下即粘贴（走 [_pasteFromClipboard]），不占布局、不抢焦点。
+  ///
+  /// 显隐规则在 [shouldShowPasteCapsule]（可单测）。
+  Widget _buildPasteCapsule(double imeInset, double contentWidth) {
+    const duration = Duration(milliseconds: 180);
+    final bool show = shouldShowPasteCapsule(
+      editing: _editing.value,
+      keyboardVisible: imeInset > 0 || _panelTransitioning,
+      panelOpen: _panelOpen,
+      peek: _clipboardPeek,
+      consumedId: _consumedClipboardId,
+    );
+    return Positioned(
+      left: 0,
+      right: 0,
+      bottom: _toolbarBottomOffset(imeInset) + _toolbarHeight + 8,
+      child: IgnorePointer(
+        ignoring: !show,
+        child: AnimatedSlide(
+          offset: show ? Offset.zero : const Offset(0, 0.5),
+          duration: duration,
+          curve: Curves.easeOut,
+          child: AnimatedOpacity(
+            opacity: show ? 1 : 0,
+            duration: duration,
+            curve: Curves.easeOut,
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: contentWidth),
+                child: Padding(
+                  padding: const EdgeInsets.only(left: AppSpace.page),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Listener(
+                      // 与工具条同理：吞掉按下事件，不让焦点离开正文。
+                      behavior: HitTestBehavior.opaque,
+                      onPointerDown: (_) {},
+                      child: SelectionCapsule(
+                        key: const ValueKey<String>('paste-capsule'),
+                        actions: <SelectionCapsuleAction>[
+                          SelectionCapsuleAction('粘贴', _tapPasteCapsule),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
         ),
       ),
     );
@@ -3101,6 +3301,8 @@ class _NewEditorPageState extends State<NewEditorPage>
     }
     if (action == 'copy') {
       await Clipboard.setData(ClipboardData(text: path));
+      // 应用内复制后剪贴板变了：重新探测，「粘贴」胶囊随之出现。
+      await _peekClipboard();
       if (mounted) {
         showSnack(context, message: '已复制文件路径');
       }

@@ -15,6 +15,46 @@ class ClipboardContent {
   final String? html;
 }
 
+/// 剪贴板探测结果：只有「有没有、什么格式、何时复制」，没有内容本身。
+///
+/// 页面靠它决定要不要显示「粘贴」胶囊。探测不读取内容，Android 12+ 不会弹
+/// 系统的「已读取剪贴板」提示；真正读取只在用户主动粘贴时发生。
+class ClipboardPeek {
+  const ClipboardPeek({
+    required this.hasText,
+    required this.hasHtml,
+    required this.stamp,
+    required this.label,
+  });
+
+  final bool hasText;
+  final bool hasHtml;
+
+  /// 系统记录的复制时间（毫秒），Android 8.0 以下为 null。
+  final int? stamp;
+
+  /// 系统或来源应用给这段内容起的名字，可能为空。
+  final String? label;
+
+  factory ClipboardPeek.fromMap(Map<Object?, Object?>? map) {
+    if (map == null || map['hasClip'] != true) {
+      return const ClipboardPeek(hasText: false, hasHtml: false, stamp: null, label: null);
+    }
+    return ClipboardPeek(
+      hasText: map['hasText'] == true,
+      hasHtml: map['hasHtml'] == true,
+      stamp: map['stamp'] as int?,
+      label: map['label'] as String?,
+    );
+  }
+
+  /// 有可以粘贴的文本或 HTML。
+  bool get hasContent => hasText || hasHtml;
+
+  /// 这段内容的身份：复制时间 + 名称。用来判断「是不是已经粘贴过的那一段」。
+  String get id => '$stamp|${label ?? ''}';
+}
+
 /// 剪贴板读取器。
 ///
 /// Flutter 自带的 [Clipboard] 在 Android 上只能取 `text/plain`；网页复制
@@ -24,6 +64,8 @@ class ClipboardReader {
 
   static const MethodChannel _channel = MethodChannel('xiaoji/clipboard');
 
+  /// 真正读取剪贴板内容。**只在用户主动粘贴时调用**：Android 12+ 每次读取
+  /// 系统都会弹提示，打开笔记、回前台时绝不能调它。
   Future<ClipboardContent> read() async {
     String text = '';
     try {
@@ -40,6 +82,22 @@ class ClipboardReader {
       debugPrint('读取剪贴板 HTML 失败: $error');
     }
     return ClipboardContent(text: text, html: html);
+  }
+
+  /// 探测剪贴板（不读内容、不触发系统提示）。
+  ///
+  /// 返回 null 表示通道不可用（非 Android 环境、原生侧异常）：调用方保持
+  /// 原状、不重试，避免每次触发都重复报错。没有窗口焦点时原生侧返回
+  /// 「没有内容」（不是 null），由调用方决定是否稍后重试。
+  Future<ClipboardPeek?> peek() async {
+    try {
+      final Map<Object?, Object?>? map =
+          await _channel.invokeMethod<Map<Object?, Object?>>('peekClipboard');
+      return ClipboardPeek.fromMap(map);
+    } catch (error) {
+      debugPrint('探测剪贴板失败: $error');
+      return null;
+    }
   }
 }
 
@@ -112,55 +170,44 @@ bool looksLikeMarkdown(String text) {
 
 /// 输入法的一次插入是否应视为「粘贴」并走 Markdown 解析。
 ///
-/// [clipboardText] / [clipboardHtml] 是页面缓存的剪贴板快照，可能已经过期：
-/// 应用内复制、输入法自带剪贴板都不会触发重新读取。因此分两条判定：
-///  1. 与快照对得上 —— 正常粘贴，HTML / Markdown 结构任一即可；
-///  2. 快照对不上（过期）但插入文本本身结构明确 —— 直接按纯文本解析，
-///     不依赖 HTML。否则这类粘贴会退回默认纯文本，只能退出重进才解析。
-bool shouldTreatImeInsertAsPaste(
-  String inserted, {
-  String? clipboardText,
-  String? clipboardHtml,
-}) {
+/// 输入法粘贴（键盘粘贴键、Gboard 剪贴板建议）必须同步完成，来不及读剪贴板，
+/// 所以这里不依赖任何快照，只看插入的文本本身：
+///  - 逐字输入每次只提交 1 个字，长度不足 2 的一定不是粘贴；
+///  - 输入法的换行走 performAction，不会出现在一次提交里 —— 一次提交里带换行
+///    基本只能是粘贴；
+///  - 文本本身有明确的 Markdown 结构（围栏、标题、表格、待办等）同理。
+///
+/// 误判成本很低：解析不出内容时 [MarkdownPaster] 返回 false，回退输入法。
+bool shouldTreatImeInsertAsPaste(String inserted) {
   final String incoming = inserted.trim();
-  if (incoming.isEmpty) {
-    return false;
-  }
-  final String? snapshot = clipboardText?.trim();
-  final bool matchesSnapshot = snapshot != null &&
-      snapshot.isNotEmpty &&
-      clipboardTextsMatch(incoming, snapshot);
-  if (matchesSnapshot) {
-    // 与当前剪贴板一致：只要带 HTML 或本身是 Markdown 就拦截。这里不再
-    // 要求 20 字以上 —— 复制一条短待办（`- [ ] 买菜`）或短标题也要识别。
-    // 误判成本很低：MarkdownPaster 解析不出内容会返回 false，回退输入法。
-    return incoming.length >= 2 &&
-        ((clipboardHtml?.trim().isNotEmpty ?? false) ||
-            looksLikeMarkdown(incoming));
-  }
-  // 快照对不上（过期 / 输入法自带剪贴板）：保守一些，要求足够长。
-  // 输入法的换行走 performAction，不会出现在 commitText 里；一次插入带换行
-  // 基本只能是粘贴。Markdown 结构同理：逐字输入每次 delta 都很短。
-  if (incoming.length < 20) {
+  if (incoming.length < 2) {
     return false;
   }
   return looksLikeMarkdown(incoming) || incoming.contains('\n');
 }
 
-/// 两段文本是否等价（容忍输入法重排换行 / 空白）。
-bool clipboardTextsMatch(String a, String b) {
-  if (a == b || a.contains(b) || b.contains(a)) {
-    return true;
-  }
-  final String aFlat = _withoutWhitespace(a);
-  final String bFlat = _withoutWhitespace(b);
-  if (aFlat.isEmpty || bFlat.isEmpty) {
+/// 「粘贴」胶囊是否显示。
+///
+/// 四个条件同时满足才出现（与微信输入框上方的「粘贴」气泡一致）：
+///  1. 处于编辑态（光标在正文里）；
+///  2. 键盘弹出；
+///  3. 工具栏子面板没有展开（面板占着胶囊的位置）；
+///  4. 剪贴板有可粘贴的内容，且不是已经粘贴过的那一段。
+bool shouldShowPasteCapsule({
+  required bool editing,
+  required bool keyboardVisible,
+  required bool panelOpen,
+  required ClipboardPeek? peek,
+  required String? consumedId,
+}) {
+  if (!editing || !keyboardVisible || panelOpen) {
     return false;
   }
-  return aFlat == bFlat || aFlat.contains(bFlat) || bFlat.contains(aFlat);
+  if (peek == null || !peek.hasContent) {
+    return false;
+  }
+  return peek.id != consumedId;
 }
-
-String _withoutWhitespace(String value) => value.replaceAll(RegExp(r'\s+'), '');
 
 /// 从剪贴板内容得到要解析的 Markdown；返回 null 表示按普通文本粘贴。
 String? markdownFromClipboard({required String text, String? html}) {

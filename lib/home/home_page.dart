@@ -12,6 +12,7 @@ import 'package:flutter/services.dart'
 import '../app/shortcuts.dart';
 import '../data/note_repository.dart';
 import '../editor/block.dart';
+import '../editor/note_markdown_share.dart';
 import '../editor/lab/image_display_size.dart';
 import '../editor/lab/new_editor_page.dart';
 import '../editor/tag_editor_sheet.dart';
@@ -29,6 +30,7 @@ import '../ui/note_actions.dart';
 import '../ui/pressable.dart';
 import '../ui/show_sheet.dart';
 import '../ui/snack.dart';
+import '../util/attachment_limits.dart';
 import '../util/share.dart';
 import 'note_preview_cache.dart';
 import 'note_tile_comfortable.dart';
@@ -252,7 +254,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   String _importErrorMessage(OpenedFile file) {
     switch (file.error) {
       case 'too_large':
-        return '「${file.name}」超过 200 MB，未导入';
+        final int? limit = file.limitBytes;
+        return '「${file.name}」超过 '
+            '${limit == null ? '200 MB' : attachmentLimitLabel(limit)}，未导入';
       case 'copy_failed':
         return '「${file.name}」读取失败，未导入';
       default:
@@ -412,6 +416,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       case 'shareImage':
         // 分享图依赖详情页的真实渲染结果，先打开详情再自动触发分享。
         await _openEditor(note, shareOnOpen: true);
+      case 'shareMarkdown':
+        await _shareNoteAsMarkdown(note);
       case 'lock':
         if (note.locked) {
           await _unlockNote(note);
@@ -420,6 +426,26 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         }
       case 'delete':
         await _confirmDelete(note);
+    }
+  }
+
+  /// 把笔记正文作为 `.md` 文件交给系统分享面板。
+  Future<void> _shareNoteAsMarkdown(Note note) async {
+    if (note.body.trim().isEmpty) {
+      showSnack(context, message: '空白笔记没有可分享的内容');
+      return;
+    }
+    try {
+      final bool shared =
+          await shareNoteAsMarkdown(body: note.body, title: note.title);
+      if (!shared && mounted) {
+        showSnack(context, message: '当前设备不支持分享文件');
+      }
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      showSnack(context, message: '分享失败：$error');
     }
   }
 

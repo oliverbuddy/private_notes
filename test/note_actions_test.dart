@@ -14,17 +14,17 @@ void main() {
     body: '正文',
   );
 
-  test('列表菜单：未锁定为 置顶/标签/分享图/锁定/删除', () {
+  test('列表菜单：未锁定为 置顶/标签/分享图/分享 Markdown/锁定/删除', () {
     final actions = buildNoteActions(note());
     expect(
       actions.map((action) => action.value).toList(),
-      <String>['pin', 'tags', 'shareImage', 'lock', 'delete'],
+      <String>['pin', 'tags', 'shareImage', 'shareMarkdown', 'lock', 'delete'],
     );
     expect(actions.last.destructive, isTrue);
     expect(actions.first.selected, isFalse);
   });
 
-  test('列表菜单：锁定笔记不提供分享图', () {
+  test('列表菜单：锁定笔记不提供分享图与分享 Markdown', () {
     final actions = buildNoteActions(note(locked: true));
     expect(
       actions.map((action) => action.value).toList(),
@@ -42,7 +42,16 @@ void main() {
 
     expect(
       detail.map((action) => action.value).toList(),
-      <String>['pin', 'tags', 'shareImage', 'copy', 'history', 'lock', 'delete'],
+      <String>[
+        'pin',
+        'tags',
+        'shareImage',
+        'shareMarkdown',
+        'copy',
+        'history',
+        'lock',
+        'delete',
+      ],
     );
     expect(list.first.label, '取消置顶');
     final List<String> detailValues = detail

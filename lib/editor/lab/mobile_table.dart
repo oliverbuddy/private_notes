@@ -1,10 +1,13 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:super_editor/super_editor.dart';
 
 import '../../theme/app_theme.dart';
+import '../../ui/table_columns.dart';
 import 'selection_toolbar.dart';
 
-/// 手机端表格组件：铺满正文宽度，单元格文本可选中复制。
+/// 手机端表格组件：按内容定列宽，超宽横向滚动，单元格文本可选中复制。
 ///
 /// 内核的 `MarkdownTableComponent` 把整张表当成一个块来选中：
 /// `IgnorePointer + SelectableBox` 会吞掉文本手势，单元格里的字既选不中
@@ -12,26 +15,10 @@ import 'selection_toolbar.dart';
 /// 与样式，只把单元格换成 [Text]，并用 [SelectionArea] 接管长按选词、
 /// 拖手柄扩展与复制菜单。
 ///
-/// 列宽用 [FlexColumnWidth] 均分：表格始终等于正文宽度，长内容在单元格内
-/// 换行，不再需要左右滑动（用户反馈：手机上横滑找列很烦）。列宽因此不再
-/// 按可用宽度封顶，`availableWidth` 已移除。
+/// 列宽走 [TableColumnSizer]（与主页列表预览、分享长图共用）：按内容定宽、
+/// 封顶 156dp、不足正文宽时补满；超过正文宽时横向滚动，不压缩列宽。
 class MobileTableComponentBuilder extends MarkdownTableComponentBuilder {
   const MobileTableComponentBuilder() : super();
-
-  @override
-  SingleColumnLayoutComponentViewModel? createViewModel(
-    Document document,
-    DocumentNode node,
-  ) {
-    final SingleColumnLayoutComponentViewModel? viewModel =
-        super.createViewModel(document, node);
-    if (viewModel is! MarkdownTableViewModel) {
-      return viewModel;
-    }
-    // 等分列宽：Table 会按父级宽度（正文内容宽度）铺满，多列自动收窄换行。
-    viewModel.columnWidth = const FlexColumnWidth();
-    return viewModel;
-  }
 
   @override
   Widget? createComponent(
@@ -132,13 +119,15 @@ class _MobileTableState extends State<MobileTable> {
     );
   }
 
+  /// 最近一次列宽测算的输入摘要与结果。
+  ///
+  /// 组件在选区变化、页面重建时会反复 build，逐格 `TextPainter` 测宽有
+  /// 开销；内容和可用宽度没变就直接复用。
+  String _layoutCacheKey = '';
+  TableColumnLayout? _layoutCache;
+
   Widget _buildTable(BuildContext context) {
-    final MarkdownTableViewModel viewModel = widget.viewModel;
     final AppColors colors = AppColors.of(context);
-    // 外圈边框由外层 DecoratedBox 画，Table 只保留内网格。
-    final TableBorder? source = viewModel.border;
-    final BorderSide innerSide = source?.horizontalInside ??
-        BorderSide(color: colors.divider, width: 0.8);
     const double borderWidth = 1;
     // 外框必须画在裁剪层**外面**：Container 的 clipBehavior 把 ClipPath
     // 包在 DecoratedBox 里（container.dart 实测），裁剪边界和描边完全重合，
@@ -156,34 +145,191 @@ class _MobileTableState extends State<MobileTable> {
         padding: const EdgeInsets.all(borderWidth),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(AppRadius.block - borderWidth),
-          child: Table(
-            border: TableBorder(
-              horizontalInside: innerSide,
-              verticalInside: source?.verticalInside ?? innerSide,
+          child: LayoutBuilder(
+            builder: (BuildContext context, BoxConstraints constraints) =>
+                _buildContent(
+              context,
+              constraints.hasBoundedWidth
+                  ? constraints.maxWidth
+                  : double.infinity,
             ),
-            defaultColumnWidth: viewModel.columnWidth,
-            children: <TableRow>[
-              for (final List<MarkdownTableCellViewModel> row in viewModel.cells)
-                TableRow(
-                  children: <Widget>[
-                    for (final MarkdownTableCellViewModel cell in row)
-                      DecoratedBox(
-                        decoration: cell.decoration ?? const BoxDecoration(),
-                        child: Padding(
-                          padding: cell.padding,
-                          child: Text.rich(
-                            _cellSpan(context, cell),
-                            textAlign: cell.textAlign,
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-            ],
           ),
         ),
       ),
     );
+  }
+
+  Widget _buildContent(BuildContext context, double availableWidth) {
+    final MarkdownTableViewModel viewModel = widget.viewModel;
+    final AppColors colors = AppColors.of(context);
+    final TableBorder? source = viewModel.border;
+    final BorderSide innerSide = source?.horizontalInside ??
+        BorderSide(color: colors.divider, width: 0.8);
+    final List<List<MarkdownTableCellViewModel>> rows = viewModel.cells;
+    final int columns = rows.fold<int>(
+      0,
+      (int max, List<MarkdownTableCellViewModel> row) =>
+          row.length > max ? row.length : max,
+    );
+    final bool fitToWidth = TableLayoutScope.fitToWidthOf(context);
+    final TextScaler textScaler = MediaQuery.textScalerOf(context);
+
+    // 列宽测算只依赖「每格文字（含样式）+ 内边距 + 字号 + 系统字体缩放」，
+    // 这些没变就不用重量。
+    final StringBuffer cacheKey = StringBuffer()
+      ..write(availableWidth)
+      ..write('/')
+      ..write(fitToWidth)
+      ..write('/')
+      ..write(textScaler.scale(1))
+      ..write('/');
+    for (final List<MarkdownTableCellViewModel> row in rows) {
+      for (final MarkdownTableCellViewModel cell in row) {
+        cacheKey
+          ..write(cell.padding.horizontal)
+          ..write('|')
+          ..write(cell.textStyleBuilder(const <Attribution>{}).fontSize)
+          ..write('|')
+          // 带上样式：单元格里加粗 / 去掉粗体后文字宽度会变。
+          ..write(cell.text)
+          ..write('\n');
+      }
+    }
+    final String key = cacheKey.toString();
+    TableColumnLayout layout;
+    if (key == _layoutCacheKey && _layoutCache != null) {
+      layout = _layoutCache!;
+    } else {
+      layout = _measure(context, rows, columns, availableWidth, fitToWidth);
+      _layoutCacheKey = key;
+      _layoutCache = layout;
+    }
+
+    final Widget table = SizedBox(
+      width: layout.total,
+      child: Table(
+        border: TableBorder(
+          horizontalInside: innerSide,
+          verticalInside: source?.verticalInside ?? innerSide,
+        ),
+        columnWidths: <int, TableColumnWidth>{
+          for (var i = 0; i < columns; i++)
+            i: FixedColumnWidth(layout.widths[i]),
+        },
+        children: <TableRow>[
+          for (final List<MarkdownTableCellViewModel> row in rows)
+            _buildRow(context, row),
+        ],
+      ),
+    );
+    // 放得下就原样铺满正文宽；放不下横向滚动，不压缩列宽（主流做法）。
+    if (!layout.overflows(availableWidth)) {
+      return table;
+    }
+    return SingleChildScrollView(scrollDirection: Axis.horizontal, child: table);
+  }
+
+  TableColumnLayout _measure(
+    BuildContext context,
+    List<List<MarkdownTableCellViewModel>> rows,
+    int columns,
+    double availableWidth,
+    bool fitToWidth,
+  ) {
+    final TextDirection direction = Directionality.of(context);
+    // 与格子里的 Text.rich 一样跟随系统字体缩放，否则放大字体后量出的
+    // 列宽偏窄，文字会被挤成多余的换行。
+    final TextScaler textScaler = MediaQuery.textScalerOf(context);
+    final List<double> natural = List<double>.filled(columns, 0);
+    double minWidth = 0;
+    for (final List<MarkdownTableCellViewModel> row in rows) {
+      for (var i = 0; i < row.length && i < columns; i++) {
+        final MarkdownTableCellViewModel cell = row[i];
+        final TextStyle style = cell.textStyleBuilder(const <Attribution>{});
+        final TextPainter painter = TextPainter(
+          text: _measurableSpan(_cellSpan(context, cell)),
+          textDirection: direction,
+          textScaler: textScaler,
+        )..layout();
+        natural[i] =
+            math.max(natural[i], painter.width + cell.padding.horizontal);
+        painter.dispose();
+        minWidth = math.max(
+          minWidth,
+          TableColumnSizer.minColumnWidthFor(
+            style,
+            cell.padding,
+            textScaler: textScaler,
+          ),
+        );
+      }
+    }
+    return TableColumnSizer.resolve(
+      naturalWidths: natural,
+      availableWidth: availableWidth,
+      minWidth: minWidth,
+      columnCap: TableColumnSizer.columnCapFor(availableWidth),
+      fitToWidth: fitToWidth,
+    );
+  }
+
+  TableRow _buildRow(
+    BuildContext context,
+    List<MarkdownTableCellViewModel> row,
+  ) {
+    // 同一行各格底色相同时画在整行上：底色画在单元格自己的内容盒上，
+    // 高度只到文字，同一行里别的格子换行把行高撑高后，没换行的格子
+    // 下面就会露白（表头最明显）。
+    final BoxDecoration? rowDecoration = _uniformDecoration(row);
+    return TableRow(
+      decoration: rowDecoration,
+      children: <Widget>[
+        for (final MarkdownTableCellViewModel cell in row)
+          DecoratedBox(
+            decoration: rowDecoration != null
+                ? const BoxDecoration()
+                : cell.decoration ?? const BoxDecoration(),
+            child: Padding(
+              padding: cell.padding,
+              child: Text.rich(
+                _cellSpan(context, cell),
+                textAlign: cell.textAlign,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  BoxDecoration? _uniformDecoration(List<MarkdownTableCellViewModel> row) {
+    if (row.isEmpty) {
+      return null;
+    }
+    final BoxDecoration? first = row.first.decoration;
+    for (final MarkdownTableCellViewModel cell in row) {
+      if (cell.decoration != first) {
+        return null;
+      }
+    }
+    return first;
+  }
+
+  /// 能交给 `TextPainter` 测量的版本：`WidgetSpan` 量不了（会抛断言），
+  /// 按一个字宽占位。
+  InlineSpan _measurableSpan(InlineSpan span) {
+    if (span is TextSpan) {
+      final List<InlineSpan>? children = span.children;
+      return TextSpan(
+        text: span.text,
+        style: span.style,
+        children: children == null
+            ? null
+            : <InlineSpan>[
+                for (final InlineSpan child in children) _measurableSpan(child),
+              ],
+      );
+    }
+    return const TextSpan(text: '□');
   }
 
   /// 单元格的富文本 span（样式来自表格样式表）。

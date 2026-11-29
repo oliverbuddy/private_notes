@@ -103,6 +103,7 @@ class OpenedFile {
     required this.path,
     this.kind = OpenedFileKind.file,
     this.error,
+    this.limitBytes,
   });
 
   /// 文件名（含扩展名），写进附件卡片的就是它。
@@ -116,6 +117,10 @@ class OpenedFile {
 
   /// 原生侧的失败原因（`too_large` / `copy_failed`）；成功时为 null。
   final String? error;
+
+  /// 原生侧判定的体积上限（字节），仅 `too_large` 时有值：普通附件与视频
+  /// 的上限不同，提示文案按它来。
+  final int? limitBytes;
 
   bool get isImage => kind == OpenedFileKind.image;
 }
@@ -138,7 +143,12 @@ Future<OpenedFile?> consumeOpenedFile() async {
     final String path = (map['path'] as String?) ?? '';
     final String? error = map['error'] as String?;
     if (error != null) {
-      return OpenedFile(name: name, path: '', error: error);
+      return OpenedFile(
+        name: name,
+        path: '',
+        error: error,
+        limitBytes: (map['limitBytes'] as num?)?.toInt(),
+      );
     }
     if (path.isEmpty) {
       return null;

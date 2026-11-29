@@ -10,7 +10,7 @@ import 'action_sheet.dart';
 ///
 /// 规则：
 /// - 高频动作在前，删除固定最后且为危险色；
-/// - 锁定笔记不提供「分享为图片」（正文在当前页面不可用）；
+/// - 锁定笔记不提供「分享为图片」「分享 Markdown」（正文在当前页面不可用）；
 /// - [detail] 为 true 时追加只有详情页才成立的「复制文本」「历史版本」。
 List<SheetAction<String>> buildNoteActions(
   Note note, {
@@ -36,6 +36,13 @@ List<SheetAction<String>> buildNoteActions(
         value: 'shareImage',
         label: '分享为图片',
         icon: Icons.share_outlined,
+      ),
+    // 文件内容就是正文的原始 Markdown 源码，不带任何附加信息。
+    if (!note.locked)
+      const SheetAction<String>(
+        value: 'shareMarkdown',
+        label: '分享 Markdown 文件',
+        icon: Icons.description_outlined,
       ),
     if (detail) ...<SheetAction<String>>[
       const SheetAction<String>(
