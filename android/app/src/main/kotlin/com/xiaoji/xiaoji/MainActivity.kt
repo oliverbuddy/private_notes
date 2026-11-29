@@ -129,49 +129,86 @@ class MainActivity : FlutterActivity() {
                         result.success(pendingOpenFile)
                         pendingOpenFile = null
                     }
-                    "zipTree" -> backupBridge.zipTree(
-                        call.argument<String>("sourceRoot") ?: "",
-                        call.argument<String>("targetPath") ?: "",
-                        call.argument<List<String>>("excludes"),
-                        call.argument<Map<String, String>>("overrides"),
-                        result,
-                    )
-                    "unzipTo" -> backupBridge.unzipTo(
-                        call.argument<String>("zipPath") ?: "",
-                        call.argument<String>("destDir") ?: "",
-                        result,
-                    )
+                    // 整包读写全部走后台线程：附件多、体积大时压缩/解压/
+                    // 加解密会持续很久，放在主线程会卡死界面甚至 ANR。
+                    "zipTree" -> {
+                        val sourceRoot = call.argument<String>("sourceRoot") ?: ""
+                        val targetPath = call.argument<String>("targetPath") ?: ""
+                        val excludes = call.argument<List<String>>("excludes")
+                        val overrides = call.argument<Map<String, String>>("overrides")
+                        backupBridge.runInBackground(result) { reply ->
+                            backupBridge.zipTree(
+                                sourceRoot,
+                                targetPath,
+                                excludes,
+                                overrides,
+                                reply,
+                            )
+                        }
+                    }
+                    "unzipTo" -> {
+                        val zipPath = call.argument<String>("zipPath") ?: ""
+                        val destDir = call.argument<String>("destDir") ?: ""
+                        backupBridge.runInBackground(result) { reply ->
+                            backupBridge.unzipTo(zipPath, destDir, reply)
+                        }
+                    }
                     "saveFileToUser" -> backupBridge.saveFileToUser(
                         call.argument<String>("sourcePath") ?: "",
                         call.argument<String>("fileName") ?: "backup.zip",
                         call.argument<String>("mimeType") ?: "application/zip",
                         result,
                     )
-                    "inspectZip" -> backupBridge.inspectZip(
-                        call.argument<String>("zipPath") ?: "",
-                        result,
-                    )
-                    "encryptFile" -> backupBridge.encryptFile(
-                        call.argument<String>("sourcePath") ?: "",
-                        call.argument<String>("targetPath") ?: "",
-                        call.argument<String>("password") ?: "",
-                        result,
-                    )
-                    "decryptFile" -> backupBridge.decryptFile(
-                        call.argument<String>("sourcePath") ?: "",
-                        call.argument<String>("targetPath") ?: "",
-                        call.argument<String>("password") ?: "",
-                        result,
-                    )
+                    "inspectZip" -> {
+                        val zipPath = call.argument<String>("zipPath") ?: ""
+                        backupBridge.runInBackground(result) { reply ->
+                            backupBridge.inspectZip(zipPath, reply)
+                        }
+                    }
+                    "encryptFile" -> {
+                        val sourcePath = call.argument<String>("sourcePath") ?: ""
+                        val targetPath = call.argument<String>("targetPath") ?: ""
+                        val password = call.argument<String>("password") ?: ""
+                        backupBridge.runInBackground(result) { reply ->
+                            backupBridge.encryptFile(
+                                sourcePath,
+                                targetPath,
+                                password,
+                                reply,
+                            )
+                        }
+                    }
+                    "decryptFile" -> {
+                        val sourcePath = call.argument<String>("sourcePath") ?: ""
+                        val targetPath = call.argument<String>("targetPath") ?: ""
+                        val password = call.argument<String>("password") ?: ""
+                        backupBridge.runInBackground(result) { reply ->
+                            backupBridge.decryptFile(
+                                sourcePath,
+                                targetPath,
+                                password,
+                                reply,
+                            )
+                        }
+                    }
                     "pickDirectory" -> backupBridge.pickDirectory(result)
-                    "writeToTree" -> backupBridge.writeToTree(
-                        call.argument<String>("treeUri") ?: "",
-                        call.argument<String>("sourcePath") ?: "",
-                        call.argument<String>("fileName") ?: "backup.zip",
-                        call.argument<String>("keepPrefix") ?: "xiaoji-",
-                        call.argument<Int>("keep") ?: 3,
-                        result,
-                    )
+                    "writeToTree" -> {
+                        val treeUri = call.argument<String>("treeUri") ?: ""
+                        val sourcePath = call.argument<String>("sourcePath") ?: ""
+                        val fileName = call.argument<String>("fileName") ?: "backup.zip"
+                        val keepPrefix = call.argument<String>("keepPrefix") ?: "xiaoji-"
+                        val keep = call.argument<Int>("keep") ?: 3
+                        backupBridge.runInBackground(result) { reply ->
+                            backupBridge.writeToTree(
+                                treeUri,
+                                sourcePath,
+                                fileName,
+                                keepPrefix,
+                                keep,
+                                reply,
+                            )
+                        }
+                    }
                     else -> result.notImplemented()
                 }
             }

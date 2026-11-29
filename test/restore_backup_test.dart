@@ -6,6 +6,7 @@ import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:xiaoji/data/note_repository.dart';
 import 'package:xiaoji/data/note_store.dart';
+import 'package:xiaoji/data/backup_service.dart';
 import 'package:xiaoji/models/note.dart';
 
 /// 「从备份恢复」回归：导出 zip → 清库 → 恢复 → 笔记与附件完整回来。
@@ -46,7 +47,7 @@ void main() {
     await asset.parent.create(recursive: true);
     await asset.writeAsBytes(<int>[1, 2, 3]);
 
-    final zip = await store.buildExportZip();
+    final zip = await store.backup.buildExportZip();
 
     // 清库（模拟卸载重装后的空库）。
     await store.notesDir.delete(recursive: true);
@@ -71,7 +72,7 @@ void main() {
 
   test('损坏的 md 被跳过，不中断整体恢复', () async {
     // 手工往 zip 里塞一个坏 md + 一个好 md。
-    final bytes = await store.buildExportZip();
+    final bytes = await store.backup.buildExportZip();
     expect(bytes, isNotEmpty);
 
     final (restored, skipped) = await repository.restoreFromZip(bytes);
@@ -82,7 +83,7 @@ void main() {
   test('zip 内路径含 .. 的条目被拒（防越目录写入）', () async {
     // 构造恶意路径条目：restoreFromZip 应跳过而不是写出 ../ 文件。
     final (restored, _) = await repository.restoreFromZip(
-      await store.buildExportZip(),
+      await store.backup.buildExportZip(),
     );
     expect(restored, 0);
     // 攻击路径分支无法通过公开 API 直接构造 zip 条目名（ArchiveFile 可以），
@@ -103,7 +104,7 @@ void main() {
       ..addFile(ArchiveFile(escaped, bytes.length, bytes));
     final zip = Uint8List.fromList(ZipEncoder().encode(archive));
 
-    final (restored, _) = await store.restoreFromZip(zip);
+    final (restored, _) = await store.backup.restoreFromZip(zip);
     expect(restored, 0);
     expect(
       File(escaped).existsSync(),
@@ -125,7 +126,7 @@ void main() {
       ..addFile(ArchiveFile('evil.md', bytes.length, bytes));
     final zip = Uint8List.fromList(ZipEncoder().encode(archive));
 
-    final (restored, skipped) = await store.restoreFromZip(zip);
+    final (restored, skipped) = await store.backup.restoreFromZip(zip);
     expect(restored, 0, reason: '危险 id 的笔记必须整条丢弃');
     expect(skipped, 1);
     expect(
@@ -166,7 +167,7 @@ void main() {
       ));
     final bytes = Uint8List.fromList(ZipEncoder().encode(archive));
 
-    final (restored, _) = await store.restoreFromZip(bytes);
+    final (restored, _) = await store.backup.restoreFromZip(bytes);
     expect(restored, 1, reason: '只恢复 notes/ 下的那篇');
     final ids = (await store.loadNotes()).map((Note note) => note.id).toList();
     expect(ids, <String>['20261102-1000-keep']);
@@ -184,7 +185,7 @@ void main() {
     );
     await repository.upsert(note);
 
-    final backup = await store.createBackupFile(name: 'manual-test.zip');
+    final backup = await store.backup.createBackupFile(name: 'manual-test.zip');
     expect(backup.existsSync(), isTrue);
 
     // 模拟误删：笔记进回收站，列表里消失。
@@ -202,9 +203,9 @@ void main() {
     expect(back.tags, <String>['备份']);
   });
 
-  test('手动备份只保留最近 5 份，避免无限堆积', () async {
+  test('手动备份只保留最近 3 份，避免无限堆积', () async {
     for (var i = 0; i < 7; i++) {
-      await store.createBackupFile(name: 'manual-20261102-100$i.zip');
+      await store.backup.createBackupFile(name: 'manual-20261102-100$i.zip');
     }
     final files = <String>[];
     await for (final entity in store.backupsDir.list(followLinks: false)) {
@@ -212,15 +213,15 @@ void main() {
         files.add(entity.path);
       }
     }
-    expect(files.length, 5, reason: 'manual-* 超过 5 份自动清理最旧的');
+    expect(files.length, 3, reason: 'manual-* 超过 3 份自动清理最旧的');
   });
 
   test('listBackups 列出应用内备份并识别来源', () async {
-    await store.createBackupFile(name: 'auto-20261102.zip');
-    await store.createBackupFile(name: 'manual-20261102-1000.zip');
-    await store.createPreRestoreSnapshot();
+    await store.backup.createBackupFile(name: 'auto-20261102.zip');
+    await store.backup.createBackupFile(name: 'manual-20261102-1000.zip');
+    await store.backup.createPreRestoreSnapshot();
 
-    final entries = await store.listBackups();
+    final entries = await store.backup.listBackups();
     expect(entries, isNotEmpty);
     expect(
       entries.map((BackupEntry entry) => entry.kind).toSet(),
@@ -238,18 +239,65 @@ void main() {
   });
 
   test('自动备份：首次生成，24 小时内不重复', () async {
-    final first = await store.ensureAutoBackup();
+    final first = await store.backup.ensureAutoBackup();
     expect(first, isNotNull, reason: '空备份目录应生成第一份');
     expect(first!.path, contains('/auto-'));
     expect(first.existsSync(), isTrue);
 
-    final second = await store.ensureAutoBackup();
+    final second = await store.backup.ensureAutoBackup();
     expect(second, isNull, reason: '24 小时内已有备份，不重复生成');
   });
 
+  test('自动备份：数据没变化时即使过了 24h 也跳过，内容变了才重新生成', () async {
+    final note = Note(
+      id: '20261102-1300-auto',
+      created: DateTime(2026, 11, 2, 13),
+      updated: DateTime(2026, 11, 2, 13),
+      body: '第一版正文',
+    );
+    await repository.upsert(note);
+
+    final first = await store.backup.ensureAutoBackup(minimumInterval: Duration.zero);
+    expect(first, isNotNull, reason: '首次应生成自动备份');
+
+    // 跳过 24h 的门控（测试里改为 0），此时只靠「数据是否变化」判断。
+    final second = await store.backup.ensureAutoBackup(minimumInterval: Duration.zero);
+    expect(
+      second,
+      isNull,
+      reason: '大附件用户每天一份全量备份会很快塞满磁盘，无变化不能再生成',
+    );
+
+    await repository.upsert(note.copyWith(body: '第二版正文'));
+    final third = await store.backup.ensureAutoBackup(minimumInterval: Duration.zero);
+    expect(third, isNotNull, reason: '内容变化后必须重新备份');
+  });
+
+  test('自动备份只保留最近 2 份', () async {
+    for (var i = 0; i < 3; i++) {
+      await repository.upsert(Note(
+        id: '20261102-140$i-auto',
+        created: DateTime(2026, 11, 2, 14),
+        updated: DateTime(2026, 11, 2, 14),
+        body: '第 $i 版',
+      ));
+      expect(
+        await store.backup.ensureAutoBackup(minimumInterval: Duration.zero),
+        isNotNull,
+      );
+    }
+    final files = <String>[];
+    await for (final entity in store.backupsDir.list(followLinks: false)) {
+      if (entity is File && entity.path.endsWith('.zip')) {
+        files.add(entity.path);
+      }
+    }
+    expect(files.length, 2, reason: 'auto-* 超过 2 份自动清理最旧的');
+  });
+
   test('同一分钟连点两次备份，两次都保留（不互相覆盖）', () async {
-    final first = await store.createBackupFile(name: 'manual-20261102-1200.zip');
-    final second = await store.createBackupFile(name: 'manual-20261102-1200.zip');
+    final first = await store.backup.createBackupFile(name: 'manual-20261102-1200.zip');
+    final second = await store.backup.createBackupFile(name: 'manual-20261102-1200.zip');
 
     expect(first.path, isNot(second.path), reason: '文件名必须去重');
     expect(first.existsSync(), isTrue);
@@ -284,7 +332,7 @@ void main() {
       ));
     final bytes = Uint8List.fromList(ZipEncoder().encode(archive));
 
-    final (restored, _) = await store.restoreFromZip(bytes);
+    final (restored, _) = await store.backup.restoreFromZip(bytes);
     expect(restored, 1, reason: '只恢复 notes/ 下的那一份');
     final back = (await store.loadNotes()).single;
     expect(back.body, contains('正常内容'), reason: '旧快照不能覆盖当前内容');

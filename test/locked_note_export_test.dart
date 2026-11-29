@@ -90,7 +90,7 @@ void main() {
       ..addFile(ArchiveFile('${plain.id}.md', bytes.length, bytes));
     final zip = Uint8List.fromList(ZipEncoder().encode(archive));
 
-    final (restored, skipped) = await store.restoreFromZip(zip);
+    final (restored, skipped) = await store.backup.restoreFromZip(zip);
     expect(restored, 1);
     expect(skipped, 0);
 
@@ -136,7 +136,7 @@ void main() {
     await writeAsset(lockedNote().id);
     await writeAsset(normalNote().id);
 
-    final bytes = await store.buildExportZip(
+    final bytes = await store.backup.buildExportZip(
       excludeNoteIds: <String>{lockedNote().id},
     );
     final archive = ZipDecoder().decodeBytes(bytes);
@@ -207,7 +207,7 @@ void main() {
       return null;
     });
 
-    await store.createBackupFile(name: 'manual-test.zip');
+    await store.backup.createBackupFile(name: 'manual-test.zip');
     expect(
       capturedExcludes,
       containsAll(<String>['backups', 'trash', 'tmp']),
@@ -268,7 +268,7 @@ void main() {
     try {
       // 默认导出：排除回收站/旧备份/临时目录 + 锁定笔记正文与附件。
       final out = File('${tempDir.path}/default.zip');
-      await store.buildExportZipToFile(out.path);
+      await store.backup.buildExportZipToFile(out.path);
       expect(excludes, containsAll(<String>[
         'trash',
         'backups',
@@ -286,7 +286,7 @@ void main() {
 
       // 明文导出：锁定笔记的条目被替换成解密后的正文。
       final plainOut = File('${tempDir.path}/plain.zip');
-      await store.buildExportZipToFile(plainOut.path, includeLocked: true);
+      await store.backup.buildExportZipToFile(plainOut.path, includeLocked: true);
       final plain = overrideContents['notes/2026/11/${lockedNote().id}.md'];
       expect(plain, isNotNull);
       expect(plain, contains('明文正文'));

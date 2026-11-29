@@ -290,7 +290,7 @@ void main() {
           <String>['内容内容内容内容', '内容内容内容内容', '内容内容内容内容', '内容内容内容内容'],
         ],
       );
-      // 预览在卡片里不滚动：整块宽度不超过卡片，右缘有渐隐。
+      // 预览在卡片里不滚动：整块宽度不超过卡片，超出部分直接裁切。
       expect(
         find.descendant(
           of: find.byType(NoteTablePreview),
@@ -302,12 +302,70 @@ void main() {
         tester.getSize(find.byType(NoteTablePreview)).width,
         lessThanOrEqualTo(360),
       );
+      // 与详情页一致：不做右缘渐隐，只用 ClipRect 裁掉超出的列。
       expect(
         find.descendant(
           of: find.byType(NoteTablePreview),
           matching: find.byType(ShaderMask),
         ),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(NoteTablePreview),
+          matching: find.byType(ClipRect),
+        ),
         findsOneWidget,
+      );
+    });
+
+    testWidgets('预览表格的字号/行高/内边距与详情页规格一致', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          home: const Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 360,
+                child: NoteTablePreview(
+                  rows: <List<String>>[
+                    <String>['名称', '备注'],
+                    <String>['苹果', '很短的备注'],
+                  ],
+                  maxWidth: 360,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      // 详情页 tableBlock 的 Styles.textStyle：16 号 / 行高 1.7 / 字距 0.3。
+      final Iterable<Text> texts = tester.widgetList<Text>(
+        find.descendant(
+          of: find.byType(NoteTablePreview),
+          matching: find.byType(Text),
+        ),
+      );
+      expect(texts, isNotEmpty);
+      for (final Text text in texts) {
+        expect(text.style!.fontSize, AppFontSize.body);
+        expect(text.style!.height, 1.7);
+        expect(text.style!.letterSpacing, 0.3);
+      }
+
+      // 详情页 tableBlock 的 cellPadding：水平 10 / 垂直 7。
+      expect(
+        find.descendant(
+          of: find.byType(NoteTablePreview),
+          matching: find.byWidgetPredicate(
+            (Widget widget) =>
+                widget is Padding &&
+                widget.padding ==
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+          ),
+        ),
+        findsNWidgets(4),
       );
     });
 

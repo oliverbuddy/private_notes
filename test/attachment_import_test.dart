@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:xiaoji/data/note_store.dart';
+import 'package:xiaoji/data/backup_service.dart';
 import 'package:xiaoji/editor/note_markdown_share.dart';
 import 'package:xiaoji/util/attachment_limits.dart';
 
@@ -171,7 +172,7 @@ void main() {
       }
       await stale.setLastModified(DateTime.now().subtract(const Duration(hours: 2)));
 
-      await store.cleanTempDir();
+      await store.backup.cleanTempDir();
 
       expect(stale.existsSync(), isFalse);
       expect(fresh.existsSync(), isTrue, reason: '正在进行的写入不能被清掉');
@@ -205,7 +206,7 @@ void main() {
 
       BackupSpaceException? caught;
       try {
-        await store.createBackupFile(name: 'manual-test.zip');
+        await store.backup.createBackupFile(name: 'manual-test.zip');
       } on BackupSpaceException catch (error) {
         caught = error;
       }
@@ -228,7 +229,7 @@ void main() {
       await File('${store.notesDir.path}/2026/11/a.md').writeAsString('正文');
       mockFreeBytes(1 << 40);
 
-      final File file = await store.createBackupFile(name: 'manual-test.zip');
+      final File file = await store.backup.createBackupFile(name: 'manual-test.zip');
       expect(file.existsSync(), isTrue);
     });
 
@@ -236,8 +237,65 @@ void main() {
       final NoteStore store = await open();
       mockFreeBytes(null);
 
-      final File file = await store.createBackupFile(name: 'manual-test.zip');
+      final File file = await store.backup.createBackupFile(name: 'manual-test.zip');
       expect(file.existsSync(), isTrue);
+    });
+
+    test('空间不足先轮换最旧的自动备份，够用就停，不动手动备份', () async {
+      final NoteStore store = await open();
+      final File note = File('${store.notesDir.path}/2026/11/a.md');
+      await note.create(recursive: true);
+      await note.writeAsString('正文');
+
+      // 三份 100MB 的全量备份：空间只够靠删旧备份腾出来。
+      const int big = 100 * 1024 * 1024;
+      final File oldAuto = await sparseFile(
+        '${store.backupsDir.path}/auto-20261101-0000.zip',
+        big,
+      );
+      final File newerAuto = await sparseFile(
+        '${store.backupsDir.path}/auto-20261102-0000.zip',
+        big,
+      );
+      final File manual = await sparseFile(
+        '${store.backupsDir.path}/manual-20261102-0000.zip',
+        big,
+      );
+      final DateTime now = DateTime.now();
+      await oldAuto.setLastModified(now.subtract(const Duration(hours: 3)));
+      await newerAuto.setLastModified(now.subtract(const Duration(hours: 2)));
+      await manual.setLastModified(now.subtract(const Duration(hours: 1)));
+
+      // 初始只剩 10MB：删掉一份 100MB 的旧备份后才有空间。
+      final Map<String, int> initial = <String, int>{
+        oldAuto.path: big,
+        newerAuto.path: big,
+        manual.path: big,
+      };
+      int freeNow() {
+        var free = 10 * 1024 * 1024;
+        for (final MapEntry<String, int> entry in initial.entries) {
+          if (!File(entry.key).existsSync()) {
+            free += entry.value;
+          }
+        }
+        return free;
+      }
+
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(nativeChannel, (MethodCall call) async {
+        if (call.method == 'freeBytes') {
+          return freeNow();
+        }
+        throw MissingPluginException();
+      });
+
+      final File created =
+          await store.backup.createBackupFile(name: 'manual-20261102-1200.zip');
+      expect(created.existsSync(), isTrue, reason: '腾出空间后备份应成功');
+      expect(oldAuto.existsSync(), isFalse, reason: '先删最旧的一份自动备份');
+      expect(newerAuto.existsSync(), isTrue, reason: '够用就停，不能删到一份不剩');
+      expect(manual.existsSync(), isTrue, reason: '手动备份是用户主动留的，不参与轮换');
     });
 
     test('备份体积只统计正文与附件，排除备份、临时、版本目录', () async {
@@ -252,8 +310,7 @@ void main() {
       await File('${store.notesDir.path}/2026/11/b.md.3.tmp').writeAsString('x' * 100);
       await store.settingsFile.writeAsString('{}');
 
-      expect(await store.backupSourceBytes(), 5 + 10 + 2);
-      expect(await store.assetsBytes(), 10);
+      expect(await store.backup.backupSourceBytes(), 5 + 10 + 2);
     });
   });
 

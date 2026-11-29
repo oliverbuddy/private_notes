@@ -8,6 +8,7 @@ import '../models/note.dart';
 import '../models/note_settings.dart';
 import '../security/security_service.dart';
 import '../util/date_format.dart';
+import 'backup_service.dart';
 import 'note_store.dart';
 import 'search_index.dart';
 
@@ -291,7 +292,7 @@ class NoteRepository extends ChangeNotifier {
           return null;
         }
       }
-      final DateTime? at = await _store.ensureExternalBackup(
+      final DateTime? at = await _store.backup.ensureExternalBackup(
         treeUri: treeUri,
         lastAt: lastExternalBackupTime,
         force: force,
@@ -339,12 +340,12 @@ class NoteRepository extends ChangeNotifier {
         // 清理失败不影响使用，下次再试。
       }
       try {
-        await _store.cleanTempDir();
+        await _store.backup.cleanTempDir();
       } catch (_) {
         // 临时文件清理失败忽略，不影响笔记数据。
       }
       try {
-        await _store.ensureAutoBackup();
+        await _store.backup.ensureAutoBackup();
         if (_lastBackupError != null) {
           _lastBackupError = null;
           notifyListeners();
@@ -455,16 +456,16 @@ class NoteRepository extends ChangeNotifier {
     return result;
   }
 
-  Future<DateTime?> lastBackupTime() => _store.lastBackupTime();
+  Future<DateTime?> lastBackupTime() => _store.backup.lastBackupTime();
 
   /// 应用私有目录里的备份列表（设置页「从备份恢复」用）。
-  Future<List<BackupEntry>> listBackups() => _store.listBackups();
+  Future<List<BackupEntry>> listBackups() => _store.backup.listBackups();
 
   /// 立即生成一份应用私有备份（设置页「立即备份」）。
   Future<File> createBackupNow() async {
     final stamp = formatExportStamp(DateTime.now());
     final File file =
-        await _store.createBackupFile(name: 'manual-$stamp.zip');
+        await _store.backup.createBackupFile(name: 'manual-$stamp.zip');
     // 手动备份成功同样说明备份链路是通的，清掉「上次失败」状态。
     if (_lastBackupError != null) {
       _lastBackupError = null;
@@ -580,7 +581,7 @@ class NoteRepository extends ChangeNotifier {
 
   /// 从导出 zip 恢复（设置页「恢复备份」入口），恢复后重载内存列表。
   Future<(int, int)> restoreFromZip(Uint8List bytes) async {
-    final result = await _store.restoreFromZip(bytes);
+    final result = await _store.backup.restoreFromZip(bytes);
     _clearFiltersAfterRestore();
     await load();
     return result;
@@ -588,7 +589,7 @@ class NoteRepository extends ChangeNotifier {
 
   /// 从文件路径恢复（设置页主通道，原生流式解压，不占内存）。
   Future<(int, int)> restoreFromZipFile(String path) async {
-    final result = await _store.restoreFromZipFile(path);
+    final result = await _store.backup.restoreFromZipFile(path);
     _clearFiltersAfterRestore();
     await load();
     return result;

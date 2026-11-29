@@ -2,8 +2,10 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show MissingPluginException;
+import 'package:flutter/services.dart'
+    show MissingPluginException, PlatformException;
 
+import '../data/backup_service.dart';
 import '../data/note_repository.dart';
 import '../data/note_store.dart';
 import '../models/note.dart';
@@ -657,7 +659,7 @@ class _SettingsPageState extends State<SettingsPage> {
                         item(
                           Icons.schedule_outlined,
                           '自动备份',
-                          '本机每天 1 份；开启文件夹后每 24 小时 1 份，各保留最近 3 份。',
+                          '本机每天 1 份（保留最近 2 份）；开启文件夹后每 24 小时 1 份（保留最近 3 份）。',
                         ),
                         item(
                           Icons.lock_outline_rounded,
@@ -956,8 +958,8 @@ class _SettingsPageState extends State<SettingsPage> {
       autoStatusLabel: _autoBackupStatusText(),
       folderLabel: backupFolderLabel(settings.externalBackupUri),
       lastBackupLabel: _backupStatusText(),
-      // 异步算：弹层先出来，附件占用算好后「立即备份」的说明再补上。
-      attachmentsBytes: repository.store.assetsBytes(),
+      // 异步算：弹层先出来，预计包体积算好后「立即备份」的说明再补上。
+      backupBytes: repository.store.backup.backupSourceBytes(),
     );
     if (action == null || !mounted) {
       return;
@@ -1175,7 +1177,7 @@ class _SettingsPageState extends State<SettingsPage> {
           return;
         }
         try {
-          decrypted = await repository.store
+          decrypted = await repository.store.backup
               .createTempExportFile('restore-decoded.zip');
           await decryptBackupFile(
             sourcePath: backupPath,
@@ -1201,7 +1203,7 @@ class _SettingsPageState extends State<SettingsPage> {
       //    而不是盲点一个「恢复」。旧包没有 manifest 时按条目计数。
       BackupSummary summary;
       try {
-        summary = await repository.store.inspectBackupFile(restorePath);
+        summary = await repository.store.backup.inspectBackupFile(restorePath);
       } catch (_) {
         // 摘要读不出来不阻止恢复（例如包被第三方工具重新压缩过）。
         summary = const BackupSummary(noteCount: 0, assetCount: 0);
@@ -1221,13 +1223,19 @@ class _SettingsPageState extends State<SettingsPage> {
 
       setState(() => _restoring = true);
       // 恢复是覆盖语义：先强制留一份当前数据，恢复错了还能回滚。
-      await repository.store.createPreRestoreSnapshot();
+      await repository.store.backup.createPreRestoreSnapshot();
       await _refreshLastBackup();
       final (int restored, int skipped) = await _restoreFromPath(restorePath);
       if (!mounted) {
         return;
       }
       await _showRestoreResult(restored, skipped);
+    } on PlatformException catch (error) {
+      // 原生侧的空间预检/坏包提示已经是给用户看的中文，直接展示，
+      // 不要把「PlatformException(no_space, ...)」这种原文丢给用户。
+      if (mounted) {
+        _showSnack('恢复失败：${error.message ?? error.code}');
+      }
     } catch (error) {
       if (!mounted) {
         return;
@@ -1364,16 +1372,16 @@ class _SettingsPageState extends State<SettingsPage> {
       final bool encrypt = password != null;
       final name =
           'xiaoji-export-$stamp${encrypt ? encryptedBackupExtension : '.zip'}';
-      temp = await repository.store
+      temp = await repository.store.backup
           .createTempExportFile('xiaoji-export-$stamp.zip');
-      await repository.store.buildExportZipToFile(
+      await repository.store.backup.buildExportZipToFile(
         temp.path,
         includeLocked: includeLocked,
         encrypt: encrypt,
       );
       File upload = temp;
       if (encrypt) {
-        cipherTemp = await repository.store.createTempExportFile(
+        cipherTemp = await repository.store.backup.createTempExportFile(
             'xiaoji-export-$stamp$encryptedBackupExtension');
         await encryptBackupFile(
           sourcePath: temp.path,
@@ -1619,7 +1627,7 @@ class _SettingsPageState extends State<SettingsPage> {
               .where((Note note) => note.locked)
               .map((Note note) => note.id)
               .toSet();
-      final data = await repository.store.buildExportZip(
+      final data = await repository.store.backup.buildExportZip(
         excludeNoteIds: excludeIds,
       );
       final stamp = formatExportStamp(DateTime.now());

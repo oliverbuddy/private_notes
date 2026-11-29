@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:xiaoji/data/note_repository.dart';
 import 'package:xiaoji/data/note_store.dart';
+import 'package:xiaoji/data/backup_service.dart';
 import 'package:xiaoji/models/note.dart';
 import 'package:xiaoji/util/backup_crypto.dart';
 
@@ -52,9 +53,9 @@ void main() {
   test('手动备份写入 manifest，可读出摘要', () async {
     await seed();
     final File backup =
-        await store.createBackupFile(name: 'manual-20261113-0900.zip');
+        await store.backup.createBackupFile(name: 'manual-20261113-0900.zip');
 
-    final BackupSummary summary = await store.inspectBackupFile(backup.path);
+    final BackupSummary summary = await store.backup.inspectBackupFile(backup.path);
     expect(summary.hasManifest, isTrue);
     expect(summary.noteCount, 2, reason: '两篇笔记都进包并计数');
     expect(summary.assetCount, 1);
@@ -68,7 +69,7 @@ void main() {
     final Map<String, dynamic> decoded =
         jsonDecode(utf8.decode(manifest.content as List<int>))
             as Map<String, dynamic>;
-    expect(decoded['schema'], NoteStore.backupSchemaVersion);
+    expect(decoded['schema'], BackupPolicy.schemaVersion);
     expect(decoded['kind'], 'manual');
     expect(decoded['app'], 'xiaoji');
     expect(decoded['noteCount'], 2);
@@ -91,7 +92,7 @@ void main() {
     final File legacy = File('${tempDir.path}/legacy.zip')
       ..writeAsBytesSync(Uint8List.fromList(ZipEncoder().encode(archive)));
 
-    final BackupSummary summary = await store.inspectBackupFile(legacy.path);
+    final BackupSummary summary = await store.backup.inspectBackupFile(legacy.path);
     expect(summary.hasManifest, isFalse);
     expect(summary.createdAt, isNull);
     expect(summary.noteCount, 1);
@@ -102,9 +103,9 @@ void main() {
   test('导出 manifest：加密标记与真实条目数一致', () async {
     await seed();
     // 内存版导出的 manifest 计数以真正写进包的条目为准。
-    final Uint8List bytes = await store.buildExportZip(
+    final Uint8List bytes = await store.backup.buildExportZip(
       manifestJson: jsonEncode(<String, Object?>{
-        'schema': NoteStore.backupSchemaVersion,
+        'schema': BackupPolicy.schemaVersion,
         'createdAt': '2026-11-13T01:00:00.000',
         'kind': 'export',
         'encrypted': true,

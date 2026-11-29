@@ -8,9 +8,10 @@ import 'table_columns.dart';
 /// 列表卡片里的表格预览。
 ///
 /// 正文第一块是表格时，列表里按**详情页的观感**画一张最多 5 行的小表：
-/// 表头淡底加粗、数据行正文色、列宽与详情页同一套算法（[TableColumnSizer]，
-/// 按内容分配、不是等分）。详情页放不下时靠横向滚动看后面的列，列表卡片
-/// 里不滚动：超出卡片宽度直接裁切，右缘渐隐提示后面还有列。
+/// 字号、行高、字距、单元格内边距、表头底色与边框都取详情页表格的同一套
+/// 规格（见 `new_editor_page.dart` 的 tableBlock 规则），列宽也用同一套算法
+/// （[TableColumnSizer]，按内容分配、不是等分）。详情页放不下时靠横向滚动
+/// 看后面的列，列表卡片里不滚动：超出卡片宽度直接裁切，不做额外的渐隐。
 class NoteTablePreview extends StatelessWidget {
   const NoteTablePreview({
     super.key,
@@ -23,19 +24,18 @@ class NoteTablePreview extends StatelessWidget {
 
   final double maxWidth;
 
-  /// 单元格左右内边距：与详情页表格一致（见 `_tableCellDecorator` 同组的
-  /// `cellPadding`），两处列宽才会算出同一个结果。
+  /// 单元格内边距：与详情页表格的 `cellPadding` 完全一致，
+  /// 两处列宽与行高才会算出同一个结果。
   static const double _cellHorizontalPadding = 10;
-
-  /// 右缘渐隐的宽度：只提示「后面还有」，不遮住可读内容。
-  static const double _fadeWidth = 24;
+  static const double _cellVerticalPadding = 7;
 
   /// 单元格最多显示几行。
   ///
   /// 预览不限制行数时，一个几千字符的单元格会按列宽折成上千行，把整张
   /// 卡片撑到数万像素高（实测 380 宽时单张表 29466px）——列表看起来
   /// 「滚不到底，中途停住」，后面的笔记永远滑不出来（用户反馈）。
-  /// 预览只负责让用户认出这张表，截断比撑高安全。
+  /// 因此预览只负责让用户认出这张表：常规内容（≤2 行）与详情页完全一致，
+  /// 超长单元格截断，保证列表不会被一张表卡死。
   static const int _cellMaxLines = 2;
 
   @override
@@ -50,9 +50,11 @@ class NoteTablePreview extends StatelessWidget {
     );
     final TextStyle textStyle = TextStyle(
       fontSize: AppFontSize.body,
-      height: 1.35,
-      // 字距与详情页正文一致：列宽按它测算，两处才会算出同一个结果。
+      // 行高 / 字距 / 行距分布与详情页表格的 Styles.textStyle 一致；
+      // 列宽按它测算，两处才会算出同一个结果。
+      height: 1.7,
       letterSpacing: 0.3,
+      leadingDistribution: TextLeadingDistribution.even,
       color: colors.text,
     );
     // 与详情页表格同一套外框：描边画在裁剪层外面 + 内容内缩 1px 再圆角
@@ -89,45 +91,19 @@ class NoteTablePreview extends StatelessWidget {
                 if (!layout.overflows(available)) {
                   return table;
                 }
-                // 裁到卡片宽度：左边对齐，右边超出的部分不显示。
+                // 裁到卡片宽度：左边对齐，右边超出的部分直接不显示。
                 //
-                // 这里的溢出是靠横向 ScrollView「只量宽、不滚动」实现的：
-                // 之前用的是 OverflowBox，列表卡片的父级高度约束是无限的
-                // （ListView 不知道子项多高），OverflowBox 在 performResize
-                // 时把高度算成 Infinity 直接抛异常 —— release 下整张卡片
-                // 变成空白且高度无穷大，用户看到的就是列表滚到一半停住、
-                // 后面的笔记全都不显示（真机 464 宽时必现，测试默认
-                // 800 宽表格不溢出所以一直没测到）。
+                // 这里只能裁切、不能滚动，也不能用 OverflowBox 撑宽：列表
+                // 卡片的父级高度约束是无限的（ListView 不知道子项多高），
+                // OverflowBox 在 performResize 时会把高度算成 Infinity 直接
+                // 抛异常 —— release 下整张卡片变成空白且高度无穷大，用户
+                // 看到的就是列表滚到一半停住、后面的笔记全都不显示
+                // （真机 464 宽时必现，测试默认 800 宽表格不溢出所以一直
+                // 没测到）。详情页有自己的横向滚动，预览不参与滚动，
+                // 因此也不加渐隐：与详情页的表格观感保持一致。
                 return SizedBox(
                   width: available,
-                  child: ShaderMask(
-                    blendMode: BlendMode.dstIn,
-                    shaderCallback: (Rect bounds) => LinearGradient(
-                      begin: Alignment.centerLeft,
-                      end: Alignment.centerRight,
-                      // 渐隐区最右端留一点不透明度：最右边一列仍隐约可见，
-                      // 用户才知道是「还有列」而不是表格到此为止。
-                      colors: const <Color>[
-                        Color(0xFFFFFFFF),
-                        Color(0xFFFFFFFF),
-                        Color(0x26FFFFFF),
-                      ],
-                      stops: <double>[
-                        0,
-                        ((available - _fadeWidth) / available).clamp(0, 1),
-                        1,
-                      ],
-                    ).createShader(bounds),
-                    child: ClipRect(
-                      // 只裁切、不滚动（预览的可读性优先）：表格按列宽铺开后
-                      // 超出卡片的部分由 ClipRect 裁掉。注意不能再用
-                      // OverflowBox/ScrollView 去撑宽 —— 列表卡片的父级
-                      // 高度约束是无限的，OverflowBox 会把高度算成 Infinity
-                      // 抛异常（release 下整张卡片空白且无穷高，列表滚到它
-                      // 就停住；真机 464 宽必现）。
-                      child: table,
-                    ),
-                  ),
+                  child: ClipRect(child: table),
                 );
               },
             ),
@@ -165,7 +141,7 @@ class NoteTablePreview extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.symmetric(
                     horizontal: _cellHorizontalPadding,
-                    vertical: 5,
+                    vertical: _cellVerticalPadding,
                   ),
                   child: Text(
                     column < rows[row].length ? rows[row][column] : '',

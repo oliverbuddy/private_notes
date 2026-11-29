@@ -5,6 +5,7 @@ import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:xiaoji/data/note_repository.dart';
 import 'package:xiaoji/data/note_store.dart';
+import 'package:xiaoji/data/backup_service.dart';
 import 'package:xiaoji/models/note.dart';
 
 /// 回归用例：
@@ -107,7 +108,7 @@ void main() {
     final File zip = File('${tempDir.path}/legacy.zip');
     await zip.writeAsBytes(encoded);
 
-    final BackupSummary summary = await store.inspectBackupFile(zip.path);
+    final BackupSummary summary = await store.backup.inspectBackupFile(zip.path);
     final (int restored, int skipped) =
         await repository.restoreFromZip(await zip.readAsBytes());
 

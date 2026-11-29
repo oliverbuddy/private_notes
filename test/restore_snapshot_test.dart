@@ -54,7 +54,7 @@ void main() {
       'assets/a/1.png': <int>[9, 9, 9],
     });
 
-    final (int restored, int skipped) = await store.restoreFromZip(bytes);
+    final (int restored, int skipped) = await store.backup.restoreFromZip(bytes);
 
     expect(restored, 1);
     expect(skipped, 0);
@@ -78,7 +78,7 @@ void main() {
       'notes/2026-11/b.md': utf8Bytes(_note('b', body: '纯文字快照').encode()),
     });
 
-    final (int restored, _) = await store.restoreFromZip(bytes);
+    final (int restored, _) = await store.backup.restoreFromZip(bytes);
 
     expect(restored, 1);
     expect(await old.exists(), isFalse);
@@ -95,7 +95,7 @@ void main() {
     final Uint8List bytes = _zip(<String, List<int>>{
       'notes/2026-11/a.md': utf8Bytes(_note('a', body: '备份里的笔记').encode()),
     });
-    await store.restoreFromZip(bytes);
+    await store.backup.restoreFromZip(bytes);
 
     expect(await keepImage.exists(), isTrue);
     expect(
@@ -114,7 +114,7 @@ void main() {
     final Uint8List bytes = _zip(<String, List<int>>{
       'assets/c/from-backup.png': <int>[2, 2],
     });
-    final (int restored, _) = await store.restoreFromZip(bytes);
+    final (int restored, _) = await store.backup.restoreFromZip(bytes);
 
     expect(restored, 0);
     expect(await local.exists(), isTrue);

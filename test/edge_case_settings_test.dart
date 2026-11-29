@@ -239,7 +239,7 @@ void main() {
     });
 
     test('距上次不足 24 小时直接跳过（不碰原生通道）', () async {
-      final at = await store.ensureExternalBackup(
+      final at = await store.backup.ensureExternalBackup(
         treeUri: 'content://tree/x',
         lastAt: DateTime.now().subtract(const Duration(hours: 23)),
       );
@@ -248,7 +248,7 @@ void main() {
 
     test('超过 24 小时会重新导出；无原生通道时报错但不留临时文件', () async {
       await expectLater(
-        store.ensureExternalBackup(
+        store.backup.ensureExternalBackup(
           treeUri: 'content://tree/x',
           lastAt: DateTime.now().subtract(const Duration(hours: 25)),
         ),

@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../data/note_store.dart';
+import '../data/backup_service.dart';
 import '../theme/app_theme.dart';
 import '../ui/app_field.dart';
 import '../ui/pressable.dart';
@@ -98,7 +98,7 @@ Future<BackupAction?> showBackupMenu(
   required String autoStatusLabel,
   required String folderLabel,
   required String lastBackupLabel,
-  Future<int>? attachmentsBytes,
+  Future<int>? backupBytes,
 }) {
   return showXiaojiSheet<BackupAction>(
     context: context,
@@ -107,7 +107,7 @@ Future<BackupAction?> showBackupMenu(
 
       String autoSubtitle() {
         if (!autoEnabled) {
-          return '关闭时仍每天备份到应用内（保留最近 3 份）';
+          return '关闭时仍每天备份到应用内（保留最近 2 份）';
         }
         return '文件夹：$folderLabel · $autoStatusLabel';
       }
@@ -166,16 +166,16 @@ Future<BackupAction?> showBackupMenu(
                     Navigator.of(sheetContext).pop(BackupAction.toggleEncrypt),
               ),
             _Hairline(colors: colors),
-            // 附件会完整进备份（恢复是附件目录整体替换，不能排除）：告诉
-            // 用户附件占了多少，才知道备份为什么大、为什么提示空间不足。
+            // 附件会完整进备份（恢复是附件目录整体替换，不能排除）：给出
+            // 预计包体积，用户才知道备份为什么大、为什么提示空间不足。
             FutureBuilder<int>(
-              future: attachmentsBytes,
+              future: backupBytes,
               builder: (BuildContext context, AsyncSnapshot<int> snapshot) {
                 const String base = '存到应用内，含锁定笔记密文（只能在本机恢复）';
                 return _ActionRow(
                   label: '立即备份',
                   subtitle: snapshot.hasData
-                      ? '$base · 附件占用 ${storageSizeLabel(snapshot.data!)}'
+                      ? '$base · 预计备份包 ${storageSizeLabel(snapshot.data!)}'
                       : base,
                   onTap: () =>
                       Navigator.of(sheetContext).pop(BackupAction.backupNow),

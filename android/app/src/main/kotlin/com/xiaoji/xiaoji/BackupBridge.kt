@@ -3,11 +3,15 @@ package com.xiaoji.xiaoji
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.os.StatFs
 import android.provider.DocumentsContract
 import io.flutter.plugin.common.MethodChannel
 import java.io.DataInputStream
 import java.io.File
 import java.security.SecureRandom
+import java.util.concurrent.Executors
 import javax.crypto.Cipher
 import javax.crypto.CipherInputStream
 import javax.crypto.CipherOutputStream
@@ -16,6 +20,7 @@ import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
+import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipInputStream
@@ -61,6 +66,54 @@ internal class BackupBridge(private val activity: Activity) {
             if (path.split('/').first().startsWith("export-")) return true
             return EXCLUDED_ARCHIVE_DIRS.any {
                 path == it || path.startsWith("$it/")
+            }
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // 后台执行
+    // -------------------------------------------------------------------------
+
+    /**
+     * 备份/恢复的整包读写（压缩、解压、加解密、外置目录写入）都在这个
+     * 单线程队列里执行：笔记里的附件多、体积大时，压缩要几十秒甚至更久，
+     * 放在主线程会卡死界面甚至触发 ANR。
+     *
+     * 单线程同时保证同一个备份任务的各步骤不会互相插队。
+     */
+    private val worker = Executors.newSingleThreadExecutor()
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    /**
+     * 把 [task] 丢到后台线程执行，结果切回主线程再回复。
+     *
+     * MethodChannel 要求 `result.success/error` 在平台线程调用，
+     * 这里包一层代理：后台线程只操作代理，代理负责 post 回主线程。
+     */
+    fun runInBackground(
+        result: MethodChannel.Result,
+        task: (MethodChannel.Result) -> Unit,
+    ) {
+        val reply = object : MethodChannel.Result {
+            override fun success(value: Any?) {
+                mainHandler.post { result.success(value) }
+            }
+
+            override fun error(code: String, message: String?, details: Any?) {
+                mainHandler.post { result.error(code, message, details) }
+            }
+
+            override fun notImplemented() {
+                mainHandler.post { result.notImplemented() }
+            }
+        }
+        worker.execute {
+            try {
+                task(reply)
+            } catch (e: Exception) {
+                // 兜底：任务里没接住的异常也要给 Dart 一个明确结果，
+                // 不能让「立即备份」一直停在加载态。
+                reply.error("native_failed", e.message ?: "原生处理失败", null)
             }
         }
     }
@@ -189,6 +242,44 @@ internal class BackupBridge(private val activity: Activity) {
         }
     }
 
+    /** 这些格式本身已经是压缩态，再 deflate 只会白烧 CPU（体积几乎不变）。 */
+    private val STORED_EXTENSIONS = setOf(
+        "jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "avif",
+        "mp4", "mov", "m4v", "mkv", "avi", "webm",
+        "mp3", "m4a", "aac", "ogg", "opus", "flac",
+        "zip", "gz", "xz", "7z", "rar",
+    )
+
+    /**
+     * 写一个 zip 条目：已压缩的多媒体直接 STORED，其余正常 deflate。
+     *
+     * STORED 必须提前给出大小和 CRC，所以先流式扫一遍文件（只算 CRC，
+     * 比 deflate 快得多）。附件导入后不再修改，不存在两遍内容不一致。
+     */
+    private fun writeZipEntry(zip: ZipOutputStream, entryName: String, payload: File) {
+        val entry = ZipEntry(entryName)
+        if (payload.extension.lowercase() in STORED_EXTENSIONS) {
+            val crc = CRC32()
+            var size = 0L
+            val buffer = ByteArray(64 * 1024)
+            payload.inputStream().buffered().use { input ->
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    crc.update(buffer, 0, read)
+                    size += read
+                }
+            }
+            entry.method = ZipEntry.STORED
+            entry.size = size
+            entry.compressedSize = size
+            entry.crc = crc.value
+        }
+        zip.putNextEntry(entry)
+        payload.inputStream().buffered().use { it.copyTo(zip) }
+        zip.closeEntry()
+    }
+
     /** 把 [sourceRoot] 下的文件打成 zip 写到 [targetPath]。 */
     fun zipTree(
         sourceRoot: String,
@@ -221,10 +312,8 @@ internal class BackupBridge(private val activity: Activity) {
                         ) {
                             return@forEach
                         }
-                        zip.putNextEntry(ZipEntry(entryName))
                         val payload = overrideMap[entryName]?.let { File(it) } ?: file
-                        payload.inputStream().buffered().use { it.copyTo(zip) }
-                        zip.closeEntry()
+                        writeZipEntry(zip, entryName, payload)
                         emitted.add(entryName)
                     }
                 // overrides 里还有源目录不存在的条目（manifest.json 就是这种）：
@@ -244,9 +333,7 @@ internal class BackupBridge(private val activity: Activity) {
                     if (!payload.exists()) {
                         return@forEach
                     }
-                    zip.putNextEntry(ZipEntry(entryName))
-                    payload.inputStream().buffered().use { it.copyTo(zip) }
-                    zip.closeEntry()
+                    writeZipEntry(zip, entryName, payload)
                     emitted.add(entryName)
                 }
             }
@@ -431,9 +518,19 @@ internal class BackupBridge(private val activity: Activity) {
             // 先按中央目录完整解析一遍：被截断 / 半截下载的包会在这里直接
             // 抛异常，而不是被 ZipInputStream 悄悄只解出一部分条目后继续
             // 恢复（那样会把未出现的附件当成「备份里没有」清掉）。
+            //
+            // 同时累加解压后的总体积：恢复要先解压到临时目录，再合并进
+            // Xiaoji/，峰值约等于 2 倍。大附件备份就有几百 MB，不预检很
+            // 容易解到一半空间耗尽，留下一个半残的恢复现场。
+            var expandedBytes = 0L
             try {
                 ZipFile(zip).use { archive ->
-                    archive.entries().asSequence().forEach { it.name }
+                    archive.entries().asSequence().forEach { entry ->
+                        val name = entry.name.replace('\\', '/')
+                        if (!entry.isDirectory && !name.contains("..") && entry.size > 0) {
+                            expandedBytes += entry.size
+                        }
+                    }
                 }
             } catch (e: Exception) {
                 result.error("invalid_zip", "备份文件不完整或已损坏", null)
@@ -441,6 +538,24 @@ internal class BackupBridge(private val activity: Activity) {
             }
             val dest = File(destDir)
             dest.mkdirs()
+            // 预留 64 MB 余量给解压过程中的临时文件与缓存，避免刚好卡在
+            // 临界值上把系统空间彻底吃满。
+            val required = expandedBytes * 2 + 64L * 1024 * 1024
+            val available = try {
+                StatFs(dest.path).availableBytes
+            } catch (_: Exception) {
+                -1L
+            }
+            if (available in 0 until required) {
+                val needMb = required / (1024 * 1024)
+                val freeMb = available / (1024 * 1024)
+                result.error(
+                    "no_space",
+                    "剩余空间不足：恢复约需 ${needMb}MB，当前可用 ${freeMb}MB",
+                    null,
+                )
+                return
+            }
             ZipInputStream(zip.inputStream().buffered()).use { input ->
                 var entry: ZipEntry? = input.nextEntry
                 while (entry != null) {
@@ -546,14 +661,18 @@ internal class BackupBridge(private val activity: Activity) {
             result.success(null)
             return true
         }
-        try {
-            val src = File(source ?: "")
-            activity.contentResolver.openOutputStream(uri)?.use { output ->
-                src.inputStream().buffered().use { it.copyTo(output) }
-            } ?: throw IllegalStateException("无法写入所选位置")
-            result.success(uri.toString())
-        } catch (e: Exception) {
-            result.error("copy_failed", e.message ?: "写入失败", null)
+        // 大备份文件（含附件）复制到用户选的位置同样可能上百 MB，
+        // 放到后台线程，避免「另存为」确定后界面卡住。
+        val src = File(source ?: "")
+        runInBackground(result) { reply ->
+            try {
+                activity.contentResolver.openOutputStream(uri)?.use { output ->
+                    src.inputStream().buffered().use { it.copyTo(output) }
+                } ?: throw IllegalStateException("无法写入所选位置")
+                reply.success(uri.toString())
+            } catch (e: Exception) {
+                reply.error("copy_failed", e.message ?: "写入失败", null)
+            }
         }
         return true
     }
