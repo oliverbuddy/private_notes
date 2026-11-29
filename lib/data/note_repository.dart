@@ -508,6 +508,9 @@ class NoteRepository extends ChangeNotifier {
       _index?.upsertNote(next[index]);
     }
     _notes = next;
+    // 只改了 tags 也要让 [visibleNotes] 的缓存失效：否则首页列表和卡片上
+    // 的标签会停在改写前的旧数据，和标签筛选条对不上。
+    _notesRevision++;
     _invalidateSearchCache();
     if (_activeTag == tag) {
       _activeTag = null;
@@ -556,6 +559,8 @@ class NoteRepository extends ChangeNotifier {
       _index?.upsertNote(next[index]);
     }
     _notes = next;
+    // 同上：只改 tags 也必须推进版本号，否则列表仍是改名前的旧缓存。
+    _notesRevision++;
     _invalidateSearchCache();
     if (_activeTag == from) {
       _activeTag = target;
@@ -576,6 +581,7 @@ class NoteRepository extends ChangeNotifier {
   /// 从导出 zip 恢复（设置页「恢复备份」入口），恢复后重载内存列表。
   Future<(int, int)> restoreFromZip(Uint8List bytes) async {
     final result = await _store.restoreFromZip(bytes);
+    _clearFiltersAfterRestore();
     await load();
     return result;
   }
@@ -583,7 +589,18 @@ class NoteRepository extends ChangeNotifier {
   /// 从文件路径恢复（设置页主通道，原生流式解压，不占内存）。
   Future<(int, int)> restoreFromZipFile(String path) async {
     final result = await _store.restoreFromZipFile(path);
+    _clearFiltersAfterRestore();
     await load();
     return result;
+  }
+
+  /// 恢复备份后清掉主页的筛选与搜索词。
+  ///
+  /// 恢复是「回到备份时的状态」，停留在原来的标签筛选/搜索词上，用户
+  /// 只会看到其中几条，误以为其余笔记没有恢复。
+  void _clearFiltersAfterRestore() {
+    _activeTag = null;
+    _query = '';
+    _visibleCache = null;
   }
 }

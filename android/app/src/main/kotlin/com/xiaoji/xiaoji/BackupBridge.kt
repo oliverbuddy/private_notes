@@ -48,6 +48,21 @@ internal class BackupBridge(private val activity: Activity) {
 
         /** manifest.json 读取上限：摘要文件只是几十字节，超限视为异常包。 */
         private const val MAX_MANIFEST_BYTES = 64 * 1024
+
+        /** 与 Dart 侧一致：这些目录不参与备份，恢复时也会跳过。 */
+        private val EXCLUDED_ARCHIVE_DIRS =
+            listOf("backups", "trash", "tmp", "versions", "index")
+
+        /**
+         * 恢复时会被跳过的条目：统计摘要时必须用同一套口径，
+         * 否则旧包会出现「提示 22 篇、实际只恢复 8 篇」的错位。
+         */
+        private fun isExcludedArchivePath(path: String): Boolean {
+            if (path.split('/').first().startsWith("export-")) return true
+            return EXCLUDED_ARCHIVE_DIRS.any {
+                path == it || path.startsWith("$it/")
+            }
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -266,7 +281,11 @@ internal class BackupBridge(private val activity: Activity) {
                         entry.size in 0..MAX_MANIFEST_BYTES
                     ) {
                         manifest = input.readBytes().toString(Charsets.UTF_8)
-                    } else if (lower.endsWith(".md") && !lower.endsWith(".tmp")) {
+                    } else if (lower.endsWith(".md") &&
+                        !lower.endsWith(".tmp") &&
+                        !name.contains("..") &&
+                        !isExcludedArchivePath(name)
+                    ) {
                         notes += 1
                     } else if (name.startsWith("assets/")) {
                         assets += 1

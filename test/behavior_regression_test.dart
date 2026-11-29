@@ -92,11 +92,21 @@ void main() {
         body: '第二条',
       ),
     );
+    // 先读一次 visibleNotes 把缓存填上，验证改写标签后缓存会失效。
+    expect(
+      repository.visibleNotes.every((Note note) => note.tags.contains('读书')),
+      isTrue,
+    );
     repository.setActiveTag('读书');
 
     final removed = await repository.deleteTag('读书');
 
     expect(removed, 2);
+    expect(
+      repository.visibleNotes.every((Note note) => !note.tags.contains('读书')),
+      isTrue,
+      reason: '删标签后列表必须立刻反映，不能返回改写前的缓存',
+    );
     expect(repository.tags, <String>['想法']);
     expect(repository.activeTag, isNull, reason: '删掉的标签不能还挂在筛选上');
     expect(repository.notes.map((Note note) => note.body).toList(), <String>[
@@ -245,6 +255,73 @@ void main() {
     expect(
       tester.getSize(find.byType(NoteTileComfortable)).height,
       lessThan(400),
+    );
+  });
+
+  testWidgets('表格单元格超长时摘要卡片高度受控', (WidgetTester tester) async {
+    // 单元格 3500 字符：旧实现单元格不限行，380 宽时单张表能撑到 29466px，
+    // 列表「滚不到底」，下面的笔记永远滑不出来（用户反馈）。
+    final String huge = '超长单元格内容' * 500;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: NoteTileComfortable(
+              note: Note(
+                id: 'huge-table',
+                created: DateTime(2026, 11, 20, 8, 0),
+                updated: DateTime(2026, 11, 20, 8, 0),
+                body: '| 名称 | 备注 |\n| --- | --- |\n'
+                    '| 苹果 | $huge |\n| 香蕉 | 短 |',
+              ),
+              thumbnailPaths: const <String>[],
+              onTap: () {},
+              onLongPress: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await _pumpFrames(tester, frames: 4);
+
+    expect(tester.takeException(), isNull);
+    expect(
+      tester.getSize(find.byType(NoteTileComfortable)).height,
+      lessThan(600),
+    );
+  });
+
+  testWidgets('代码块超长单行时摘要卡片高度受控', (WidgetTester tester) async {
+    // 压缩 JSON / base64 常见「一整行几千字符」：不限长时会在卡片里折成
+    // 上百行，同样把列表卡住（用户反馈「滚不到底，中途停住」）。
+    final String line = 'x' * 3000;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: NoteTileComfortable(
+              note: Note(
+                id: 'huge-code',
+                created: DateTime(2026, 11, 20, 9, 0),
+                updated: DateTime(2026, 11, 20, 9, 0),
+                body: '```dart\n$line\n$line\n```\n\n代码后面的正文',
+              ),
+              thumbnailPaths: const <String>[],
+              onTap: () {},
+              onLongPress: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await _pumpFrames(tester, frames: 4);
+
+    expect(tester.takeException(), isNull);
+    expect(
+      tester.getSize(find.byType(NoteTileComfortable)).height,
+      lessThan(600),
     );
   });
 

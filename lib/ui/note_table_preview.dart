@@ -30,6 +30,14 @@ class NoteTablePreview extends StatelessWidget {
   /// 右缘渐隐的宽度：只提示「后面还有」，不遮住可读内容。
   static const double _fadeWidth = 24;
 
+  /// 单元格最多显示几行。
+  ///
+  /// 预览不限制行数时，一个几千字符的单元格会按列宽折成上千行，把整张
+  /// 卡片撑到数万像素高（实测 380 宽时单张表 29466px）——列表看起来
+  /// 「滚不到底，中途停住」，后面的笔记永远滑不出来（用户反馈）。
+  /// 预览只负责让用户认出这张表，截断比撑高安全。
+  static const int _cellMaxLines = 2;
+
   @override
   Widget build(BuildContext context) {
     if (rows.isEmpty) {
@@ -157,6 +165,8 @@ class NoteTablePreview extends StatelessWidget {
                           ? AppWeight.semibold
                           : AppWeight.regular,
                     ),
+                    maxLines: _cellMaxLines,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
             ],

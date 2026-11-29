@@ -1119,7 +1119,12 @@ class NoteStore {
       if (name == 'manifest.json') {
         manifest = utf8.decode(entry.content as List<int>, allowMalformed: true);
       } else if (name.toLowerCase().endsWith('.md') &&
-          !name.endsWith('.tmp')) {
+          !name.endsWith('.tmp') &&
+          // 与恢复口径保持一致：`trash/`、`versions/`、`export-*` 里的
+          // md 恢复时会被跳过，摘要里也不能算成「要恢复的笔记」，
+          // 否则旧包会显示「22 篇」却只回来 8 篇。
+          !name.contains('..') &&
+          !_isExcludedArchivePath(name)) {
         notes += 1;
       } else if (name.startsWith('assets/')) {
         assets += 1;

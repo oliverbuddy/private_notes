@@ -387,6 +387,21 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         builder: (BuildContext context) => SettingsPage(repository: _repo),
       ),
     );
+    _syncSearchStateAfterReturn();
+  }
+
+  /// 设置页里恢复备份会清空仓库的筛选与搜索词，主页的搜索框与搜索模式
+  /// 也要同步退出，否则会停在「框里有字、列表却是全部」的错位状态。
+  void _syncSearchStateAfterReturn() {
+    if (!mounted) {
+      return;
+    }
+    if (_repo.query.isEmpty &&
+        _repo.activeTag == null &&
+        _searchController.text.isNotEmpty) {
+      _searchController.clear();
+      setState(() => _searchMode = false);
+    }
   }
 
   Future<void> _showNoteActions(Note note) async {
@@ -1154,6 +1169,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         ),
       ),
     );
+    _syncSearchStateAfterReturn();
   }
 
   Widget _buildList(AppColors colors, List<Note> notes, ListDensity density) {

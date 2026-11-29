@@ -621,7 +621,7 @@ class _SummaryMarkdown extends StatelessWidget {
       if (inCode) {
         // 摘要空间有限：代码最多留 3 行，避免占满整张卡片。
         if (codeLines.length < 4) {
-          codeLines.add(line);
+          codeLines.add(_clipSummaryCodeLine(line));
         }
         continue;
       }
@@ -663,6 +663,27 @@ class _SummaryMarkdown extends StatelessWidget {
     flushCode();
     return blocks;
   }
+}
+
+/// 摘要里单行代码最多保留的字符数。
+///
+/// 压缩过的 JSON、base64、导出的 SQL 之类常常是「一整行几千字符」，在
+/// 宽 360 的卡片里会折成几十上百个视觉行，把整张卡片撑到几千像素高，
+/// 列表看起来就像「滚不到底」（用户反馈）。摘要只做预览，截断安全。
+const int _maxSummaryCodeLineChars = 60;
+
+/// 截断摘要里的单行代码，避免超长行把卡片撑高。
+String _clipSummaryCodeLine(String line) {
+  if (line.length <= _maxSummaryCodeLineChars) {
+    return line;
+  }
+  var end = _maxSummaryCodeLineChars;
+  // 不要从代理对（emoji 等）中间切开，否则末尾会出现两个乱码字符。
+  final int last = line.codeUnitAt(end - 1);
+  if (last >= 0xD800 && last <= 0xDBFF) {
+    end += 1;
+  }
+  return '${line.substring(0, end)}…';
 }
 
 class _SummaryBlock {
