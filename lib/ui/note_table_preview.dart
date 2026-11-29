@@ -90,6 +90,14 @@ class NoteTablePreview extends StatelessWidget {
                   return table;
                 }
                 // 裁到卡片宽度：左边对齐，右边超出的部分不显示。
+                //
+                // 这里的溢出是靠横向 ScrollView「只量宽、不滚动」实现的：
+                // 之前用的是 OverflowBox，列表卡片的父级高度约束是无限的
+                // （ListView 不知道子项多高），OverflowBox 在 performResize
+                // 时把高度算成 Infinity 直接抛异常 —— release 下整张卡片
+                // 变成空白且高度无穷大，用户看到的就是列表滚到一半停住、
+                // 后面的笔记全都不显示（真机 464 宽时必现，测试默认
+                // 800 宽表格不溢出所以一直没测到）。
                 return SizedBox(
                   width: available,
                   child: ShaderMask(
@@ -111,12 +119,13 @@ class NoteTablePreview extends StatelessWidget {
                       ],
                     ).createShader(bounds),
                     child: ClipRect(
-                      child: OverflowBox(
-                        alignment: Alignment.topLeft,
-                        minWidth: layout.total,
-                        maxWidth: layout.total,
-                        child: table,
-                      ),
+                      // 只裁切、不滚动（预览的可读性优先）：表格按列宽铺开后
+                      // 超出卡片的部分由 ClipRect 裁掉。注意不能再用
+                      // OverflowBox/ScrollView 去撑宽 —— 列表卡片的父级
+                      // 高度约束是无限的，OverflowBox 会把高度算成 Infinity
+                      // 抛异常（release 下整张卡片空白且无穷高，列表滚到它
+                      // 就停住；真机 464 宽必现）。
+                      child: table,
                     ),
                   ),
                 );

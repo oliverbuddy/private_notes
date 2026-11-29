@@ -325,6 +325,46 @@ void main() {
     );
   });
 
+  testWidgets('真机宽度下表格横向溢出时不再抛异常', (WidgetTester tester) async {
+    // 回归：表格预览横向溢出时曾用 OverflowBox 撑开内容，列表卡片的父级
+    // 高度约束是无限的，OverflowBox 把高度算成 Infinity 直接抛异常 ——
+    // release 下整张卡片变空白且高度无穷大，列表滚到它就停住（真机 464
+    // 宽必现；测试默认 800 宽表格不溢出，所以以前一直没测到）。
+    await tester.binding.setSurfaceSize(const Size(464, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final String longCell = '很长的单元格内容' * 5;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: NoteTileComfortable(
+              note: Note(
+                id: 'wide-table',
+                created: DateTime(2026, 11, 28, 13, 13),
+                updated: DateTime(2026, 11, 28, 13, 13),
+                body: '| 甲方 | 乙方 | 金额 | 日期 | 备注 | 状态 |\n'
+                    '| --- | --- | --- | --- | --- | --- |\n'
+                    '| $longCell | $longCell | $longCell | $longCell | '
+                    '$longCell | $longCell |',
+              ),
+              thumbnailPaths: const <String>[],
+              onTap: () {},
+              onLongPress: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await _pumpFrames(tester, frames: 4);
+
+    expect(tester.takeException(), isNull);
+    expect(
+      tester.getSize(find.byType(NoteTileComfortable)).height,
+      lessThan(900),
+    );
+  });
+
   testWidgets('标签管理页点「…」可以删除标签', (WidgetTester tester) async {
     final root = _tempRoot('xiaoji_tag_manage_');
     late NoteRepository repository;
