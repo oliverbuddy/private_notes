@@ -301,19 +301,28 @@ void _applyHighlights(MutableDocument document) {
   }
 }
 
+/// 嵌套引用的层级（`> > 文本` = 2）。存在节点 metadata 里，序列化时再写回。
+///
+/// super_editor 的引用块没有层级字段，内核解析器还会把多层引用拼成一段
+/// 文字；不额外记住层级的话，`> > 内层` 保存后就变成 `> 内层`，用户的
+/// 结构被悄悄改掉。
+const String kQuoteDepthMetadata = 'quoteDepth';
+
 /// 解析前的块级语法修补。
 ///
 /// 内核解析器有几处与 CommonMark 的偏差，必须在解析前校正：
 ///  - **setext 标题**（`标题` 下一行 `===` / `---`）不会被识别，`===` / `---`
 ///    会变成正文或分隔线 → 转成 ATX（`# ` / `## `）；
 ///  - **嵌套引用**（`> > 文本`）会把两层文本直接拼在一起（「外层内层」）
-///    → 拍平成单层，至少保住换行；
+///    → 解析前先记下层级、文本按单层喂给内核，解析后再把层级写回节点；
 ///  - **缩进的列表/待办**会被并进上一项文本（子任务标记直接丢失）
 ///    → 解析时先去掉缩进，解析后再把层级写回节点。
-({String markdown, List<int> listIndents}) _normalizeBlockSpecials(String md) {
+({String markdown, List<int> listIndents, List<int> quoteDepths})
+    _normalizeBlockSpecials(String md) {
   final List<String> lines = md.split('\n');
   final List<String> out = <String>[];
   final List<int> indents = <int>[];
+  final List<int> quoteDepths = <int>[];
   var insideFence = false;
   for (final String line in lines) {
     final String trimmedLeft = line.trimLeft();
@@ -335,11 +344,15 @@ void _applyHighlights(MutableDocument document) {
       continue;
     }
 
-    // 嵌套引用：保留文字与换行，层级压平（模型只支持一层）。
+    // 引用（含嵌套）：记下层级，文本压成单层交给内核。
     final RegExpMatch? quote =
-        RegExp(r'^(\s*)(?:>\s*){2,}(.*)$').firstMatch(line);
+        RegExp(r'^(\s*)((?:>[ \t]*)+)(.*)$').firstMatch(line);
     if (quote != null) {
-      out.add('${quote.group(1)}> ${quote.group(2)!.trimLeft()}');
+      final int depth = '>'.allMatches(quote.group(2)!).length;
+      quoteDepths.add(depth);
+      // 单层引用原样保留：改写会把 `>   两端对齐的出处` 这类有意留白的
+      // 内容吃掉，只有嵌套才需要压平给内核。
+      out.add(depth == 1 ? line : '${quote.group(1)}> ${quote.group(3)!.trimLeft()}');
       continue;
     }
 
@@ -354,7 +367,11 @@ void _applyHighlights(MutableDocument document) {
     }
     out.add(line);
   }
-  return (markdown: out.join('\n'), listIndents: indents);
+  return (
+    markdown: out.join('\n'),
+    listIndents: indents,
+    quoteDepths: quoteDepths,
+  );
 }
 
 /// 这一行是不是「可以被 setext 下划线升级」的普通段落行。
@@ -740,8 +757,8 @@ void _restoreCodeFenceLanguages(
 MutableDocument deserializeXiaojiMarkdown(String md) {
   final String prepared = _isolateImageLines(_protectBlankLines(md));
   // 块级修补（setext 标题 / 嵌套引用 / 列表缩进）要在解析前完成。
-  final ({String markdown, List<int> listIndents}) specials =
-      _normalizeBlockSpecials(prepared);
+  final ({String markdown, List<int> listIndents, List<int> quoteDepths})
+      specials = _normalizeBlockSpecials(prepared);
   // 链接 title 内核不认：先摘出来，解析后再回填到链接属性上。
   final ({String markdown, Map<String, List<String>> titles}) links =
       _extractLinkTitles(specials.markdown);
@@ -775,14 +792,66 @@ MutableDocument deserializeXiaojiMarkdown(String md) {
   // 且白屏」）。用最终的节点列表重新构造一次，让快照与打开时看到的内容一致。
   // 同时把「相邻行」还原成独立段落（见 [_splitLineBreaks]）。
   final List<DocumentNode> finalized = <DocumentNode>[];
+  var quoteCursor = 0;
   for (final DocumentNode node in document) {
     if (node is ParagraphNode) {
+      if (node.getMetadataValue(NodeMetadata.blockType) ==
+          blockquoteAttribution) {
+        final ({List<DocumentNode> nodes, int used}) split =
+            _splitQuoteLines(node, specials.quoteDepths, quoteCursor);
+        quoteCursor += split.used;
+        finalized.addAll(split.nodes);
+        continue;
+      }
       finalized.addAll(_splitLineBreaks(node));
     } else {
       finalized.add(node);
     }
   }
   return MutableDocument(nodes: finalized);
+}
+
+/// 把一条引用段落按行拆开，并把「第几层」写回每一行的元数据。
+///
+/// 内核会把 `> a\n> > b` 并成一个带换行的引用段落，合并时层级已经丢了；
+/// 这里按源码顺序把 [_normalizeBlockSpecials] 记下的层级逐行分配回去。
+/// 空行不占层级记录（内核可能把整行丢掉），记录不够时退回单层。
+({List<DocumentNode> nodes, int used}) _splitQuoteLines(
+  ParagraphNode node,
+  List<int> depths,
+  int cursor,
+) {
+  final String plain = node.text.toPlainText();
+  final List<String> lines = plain.split('\n');
+  final List<DocumentNode> nodes = <DocumentNode>[];
+  var used = 0;
+  var offset = 0;
+  for (var i = 0; i < lines.length; i++) {
+    final String line = lines[i];
+    final bool empty = line.trim().isEmpty;
+    final int depth =
+        empty || cursor + used >= depths.length ? 1 : depths[cursor + used];
+    if (!empty) {
+      used++;
+    }
+    final Map<String, dynamic> metadata =
+        Map<String, dynamic>.from(node.metadata)..remove(kQuoteDepthMetadata);
+    if (depth > 1) {
+      metadata[kQuoteDepthMetadata] = depth;
+    }
+    nodes.add(
+      ParagraphNode(
+        id: i == 0 ? node.id : Editor.createNodeId(),
+        text: line.isEmpty
+            ? AttributedText()
+            : node.text.copyText(offset, offset + line.length),
+        indent: node.indent,
+        metadata: metadata,
+      ),
+    );
+    offset += line.length + 1;
+  }
+  return (nodes: nodes, used: used);
 }
 
 /// 普通段落里的换行按「换一段」拆开。
@@ -1557,8 +1626,13 @@ String serializeDocumentToXiaojiMarkdown(Document document) {
         // 的 lazy continuation 才勉强算引用，但任何按行解析的消费方（列表
         // 摘要的引用块分组）都会把它当成普通段落（实测首页引用的第二行
         // 掉出蓝底块）。
+        // 嵌套层级来自解析时记下的元数据（见 [kQuoteDepthMetadata]）。
+        final int depth =
+            ((node.getMetadataValue(kQuoteDepthMetadata) as int?) ?? 1)
+                .clamp(1, 6);
+        final String prefix = '${List<String>.filled(depth, '>').join(' ')} ';
         for (final line in _inlineMarkdown(node.text).split('\n')) {
-          write('> $line');
+          write('$prefix$line');
         }
         continue;
       }

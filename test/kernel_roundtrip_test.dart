@@ -147,15 +147,60 @@ void main() {
     );
   });
 
-  test('嵌套引用保留换行，不会把两层文字拼在一起', () {
+  test('嵌套引用保留层级，不会被压平成一层', () {
     const String body = '> 外层\n> > 内层';
     final doc = deserializeXiaojiMarkdown(body);
-    final ParagraphNode quote = doc.getNodeAt(0)! as ParagraphNode;
-    expect(quote.text.toPlainText(), '外层\n内层');
+    final List<ParagraphNode> quotes = doc
+        .whereType<ParagraphNode>()
+        .where(
+          (ParagraphNode node) =>
+              node.getMetadataValue(NodeMetadata.blockType) ==
+              blockquoteAttribution,
+        )
+        .toList();
+    expect(quotes.length, 2, reason: '每行一个引用段落');
+    expect(quotes[0].text.toPlainText(), '外层');
     expect(
-      serializeDocumentToXiaojiMarkdown(doc),
-      contains('> 外层\n> 内层'),
+      quotes[0].getMetadataValue(kQuoteDepthMetadata),
+      isNull,
+      reason: '单层引用不写多余元数据',
     );
+    expect(quotes[1].text.toPlainText(), '内层');
+    expect(quotes[1].getMetadataValue(kQuoteDepthMetadata), 2);
+
+    final String out = serializeDocumentToXiaojiMarkdown(doc);
+    expect(out, contains('> 外层\n> > 内层'), reason: '层级必须写回源码');
+    expect(roundTrip(out), out, reason: '往返幂等');
+  });
+
+  test('三层嵌套引用往返保留', () {
+    const String body = '> > > 三层\n> > 二层\n> 一层';
+    expect(roundTrip(body), body);
+  });
+
+  test('嵌套引用里的行内样式往返保留', () {
+    const String body = '> **加粗** 外层\n> > `内层代码`';
+    final doc = deserializeXiaojiMarkdown(body);
+    final List<ParagraphNode> quotes = doc
+        .whereType<ParagraphNode>()
+        .where(
+          (ParagraphNode node) =>
+              node.getMetadataValue(NodeMetadata.blockType) ==
+              blockquoteAttribution,
+        )
+        .toList();
+    expect(quotes.length, 2);
+    expect(
+      quotes[0].text.spans.getAllAttributionsAt(0).contains(boldAttribution),
+      isTrue,
+    );
+    expect(
+      quotes[1].text.spans.getAllAttributionsAt(0).contains(codeAttribution),
+      isTrue,
+    );
+    final String out = serializeDocumentToXiaojiMarkdown(doc);
+    expect(out, contains('> **加粗** 外层'));
+    expect(out, contains('> > `内层代码`'));
   });
 
   test('缩进代码块不在结尾多出空行，往返幂等', () {

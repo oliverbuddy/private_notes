@@ -306,6 +306,9 @@ abstract final class AppQuote {
   /// 左侧竖条宽度。
   static const double barWidth = 3;
 
+  /// 嵌套引用里两条竖条之间的间距（每深一层多一条竖条 + 这么多留白）。
+  static const double nestGap = 6;
+
   /// 块内边距（在竖条之后算）。横向/纵向单独留常量，
   /// 供 super_editor 的 `CascadingPadding` 在 const 上下文里直接用
   /// （Dart 不允许对 const EdgeInsets 做属性访问求值）。

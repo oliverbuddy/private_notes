@@ -13,6 +13,7 @@ class QuoteBlock extends StatelessWidget {
     required this.child,
     this.continuesAbove = false,
     this.continuesBelow = false,
+    this.depth = 1,
   });
 
   final Widget child;
@@ -26,6 +27,9 @@ class QuoteBlock extends StatelessWidget {
   final bool continuesAbove;
   final bool continuesBelow;
 
+  /// 嵌套层级（1 = 单层）。每深一层多一条竖条，正文相应右移。
+  final int depth;
+
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
@@ -33,6 +37,7 @@ class QuoteBlock extends StatelessWidget {
       top: Radius.circular(continuesAbove ? 0 : AppQuote.radius),
       bottom: Radius.circular(continuesBelow ? 0 : AppQuote.radius),
     );
+    final int bars = depth.clamp(1, 6);
     return ClipRRect(
       borderRadius: radius,
       child: Stack(
@@ -40,24 +45,27 @@ class QuoteBlock extends StatelessWidget {
           Container(
             width: double.infinity,
             color: colors.surface2,
-            // 内容让出竖条宽度，文字才不会压在竖条上。
+            // 内容让出全部竖条与层间留白的宽度，文字才不会压在竖条上。
             padding: EdgeInsets.fromLTRB(
-              AppQuote.padHorizontal + AppQuote.barWidth,
+              AppQuote.padHorizontal +
+                  (AppQuote.barWidth + AppQuote.nestGap) * bars -
+                  AppQuote.nestGap,
               continuesAbove ? 0 : AppQuote.padVertical,
               AppQuote.padHorizontal,
               continuesBelow ? 0 : AppQuote.padVertical,
             ),
             child: child,
           ),
-          Positioned(
-            left: 0,
-            top: 0,
-            bottom: 0,
-            width: AppQuote.barWidth,
-            child: ColoredBox(
-              color: colors.secondary.withValues(alpha: 0.55),
+          for (var i = 0; i < bars; i++)
+            Positioned(
+              left: i * (AppQuote.barWidth + AppQuote.nestGap),
+              top: 0,
+              bottom: 0,
+              width: AppQuote.barWidth,
+              child: ColoredBox(
+                color: colors.secondary.withValues(alpha: 0.55),
+              ),
             ),
-          ),
         ],
       ),
     );

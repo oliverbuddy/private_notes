@@ -211,8 +211,10 @@ List<InlineSpan> markdownSpans(
     // 引用：竖条 + 整行浅底（语雀样式）。中文没有真斜体字面（伪斜是字体
     // 强扭的），所以不用 fontStyle —— 国内阅读类产品引用一律不斜体。
     // 行内首尾各垫一个空格，让底色块有左右留白（span 做不了 padding）。
-    final quote = RegExp(r'^\s*>\s?(.*)$').firstMatch(line);
+    // 嵌套引用（`> >`）每深一层多一个竖条：阅读态一眼能看出层级。
+    final quote = RegExp(r'^\s*((?:>[ \t]*)+)(.*)$').firstMatch(line);
     if (quote != null) {
+      final int depth = '>'.allMatches(quote.group(1)!).length.clamp(1, 6);
       final style = base.copyWith(
         // 与详情页引用块同一个文字浓度（AppQuote 用 0.8）。
         color: colors.text.withValues(alpha: 0.8),
@@ -220,11 +222,11 @@ List<InlineSpan> markdownSpans(
         height: 1.6,
       );
       spans.add(TextSpan(
-        text: ' ▍',
+        text: ' ${'▍' * depth}',
         style: style.copyWith(color: colors.accent.withValues(alpha: 0.55)),
       ));
       spans.add(const TextSpan(text: ' '));
-      spans.addAll(_inline(quote.group(1)!, style, colors));
+      spans.addAll(_inline(quote.group(2)!, style, colors));
       spans.add(TextSpan(text: '$newline ', style: style));
       continue;
     }

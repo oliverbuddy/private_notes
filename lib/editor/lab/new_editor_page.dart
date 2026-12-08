@@ -4786,6 +4786,8 @@ class _LabBlockquoteComponentBuilder implements ComponentBuilder {
           node != null && _quoteContinuesAbove(editor.document, node),
       continuesBelow:
           node != null && _quoteContinuesBelow(editor.document, node),
+      // 嵌套层级（`> > 文本`）：解析时记在节点元数据里。
+      depth: ((node?.getMetadataValue(kQuoteDepthMetadata)) as int?) ?? 1,
     );
   }
 }
@@ -4805,6 +4807,7 @@ class _XiaojiBlockquoteComponent extends StatefulWidget {
     required this.focusNode,
     this.continuesAbove = false,
     this.continuesBelow = false,
+    this.depth = 1,
   });
 
   final GlobalKey componentKey;
@@ -4817,6 +4820,9 @@ class _XiaojiBlockquoteComponent extends StatefulWidget {
   /// 上下相邻块是否也是引用（决定合流时省掉哪一侧的圆角/内边距）。
   final bool continuesAbove;
   final bool continuesBelow;
+
+  /// 嵌套层级：`> > 文本` 是 2。
+  final int depth;
 
   @override
   State<_XiaojiBlockquoteComponent> createState() =>
@@ -4838,6 +4844,7 @@ class _XiaojiBlockquoteComponentState
       child: QuoteBlock(
         continuesAbove: widget.continuesAbove,
         continuesBelow: widget.continuesBelow,
+        depth: widget.depth,
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[

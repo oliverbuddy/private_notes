@@ -179,6 +179,43 @@ void main() {
         reason: '相邻引用段必须严丝合缝，否则看起来是两个独立引用框',
       );
     });
+
+    testWidgets('嵌套引用按层级画竖条，回车续行继承层级', (WidgetTester tester) async {
+      final NoteRepository repository =
+          await _createRepository(tester, 'xiaoji_quote_depth_');
+      await tester.pumpWidget(
+        _buildEditor(
+          repository,
+          _note('quote-depth', '> 外层\n> > 内层'),
+          autoFocus: false,
+        ),
+      );
+      await _pumpFrames(tester, frames: 12);
+
+      final List<QuoteBlock> blocks =
+          tester.widgetList<QuoteBlock>(find.byType(QuoteBlock)).toList();
+      expect(blocks.length, 2, reason: '每行一个引用段落');
+      expect(blocks[0].depth, 1);
+      expect(blocks[1].depth, 2, reason: '`> >` 必须是两层，不能被压平');
+
+      // 在内层行尾回车：新行必须还在第二层。
+      final Rect inner = tester.getRect(
+        find.textContaining('内层', findRichText: true).first,
+      );
+      await tester.tapAt(Offset(inner.right - 1, inner.center.dy));
+      await _pumpFrames(tester, frames: 6);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await _pumpFrames(tester, frames: 8);
+
+      final List<QuoteBlock> after =
+          tester.widgetList<QuoteBlock>(find.byType(QuoteBlock)).toList();
+      expect(after.length, 3);
+      expect(
+        after[2].depth,
+        2,
+        reason: '回车续行要复制引用层级，否则下一行会悄悄掉回一层',
+      );
+    });
   });
 
   group('附件行编辑', () {

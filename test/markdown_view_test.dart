@@ -225,6 +225,20 @@ void main() {
     });
   });
 
+  group('嵌套引用', () {
+    test('每深一层多一个竖条，不显示 > 记号', () {
+      final String out = render('> 外层\n> > 内层');
+      expect(out, isNot(contains('>')));
+      expect(out, contains('外层'));
+      expect(out, contains('内层'));
+      expect(
+        '▍'.allMatches(out).length,
+        3,
+        reason: '外层一条竖条、内层两条',
+      );
+    });
+  });
+
   group('裸链接', () {
     test('摘要里的裸地址渲染成主色下划线，不显示成普通文字', () {
       final List<InlineSpan> spans = markdownSpans(
