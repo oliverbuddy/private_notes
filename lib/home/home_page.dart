@@ -1225,10 +1225,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         // URL 末尾可能带「小图」标记（`#xiaoji-small`）：缩略图必须按
         // 去标记后的真实文件路径取图，否则 Image.file 找不到文件，
         // 列表里只剩一个「破图」图标（详情页正常、首页全坏）。
+        // 越界路径（导入的第三方 Markdown 里的 `../`）直接跳过，不读盘。
         final paths = images
             .take(3)
             .map((block) =>
-                _repo.store.absoluteAssetPath(imageFilePath(block.path)))
+                _repo.store.resolveAssetPath(imageFilePath(block.path)))
+            .whereType<String>()
             .toList(growable: false);
 
         Widget tile;

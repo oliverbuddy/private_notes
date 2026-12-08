@@ -128,8 +128,9 @@ class _AttachmentCardComponentState extends State<_AttachmentCardComponent> {
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
-    final String path = widget.repository.store.absoluteAssetPath(widget.url);
-    final bool exists = File(path).existsSync();
+    final String? resolved =
+        widget.repository.store.resolveAssetPath(widget.url);
+    final bool exists = resolved != null && File(resolved).existsSync();
     final ParagraphComponentViewModel vm = widget.viewModel;
 
     return Padding(
@@ -222,9 +223,11 @@ Future<String?> showAttachmentActionsSheet({
   required String url,
 }) async {
   final colors = AppColors.of(context);
-  final String path = repository.store.absoluteAssetPath(url);
-  final File file = File(path);
-  final bool exists = file.existsSync();
+  // 正文可以来自导入的第三方文件：越界路径（`../`、任意绝对路径）按
+  // 「文件已丢失」处理，既不去读、也不把绝对路径回显给用户。
+  final String? resolved = repository.store.resolveAssetPath(url);
+  final File? file = resolved == null ? null : File(resolved);
+  final bool exists = file != null && file.existsSync();
   final String size = exists ? _formatSize(file.lengthSync()) : '文件已丢失';
 
   final action = await showXiaojiSheet<String>(
@@ -249,7 +252,9 @@ Future<String?> showAttachmentActionsSheet({
               ),
               const SizedBox(height: 14),
               Text(
-                path,
+                // 越界路径只显示正文里的原样（通常是相对路径），
+                // 不把解析后的绝对路径回显出来。
+                resolved ?? url,
                 style: TextStyle(
                   fontSize: AppFontSize.meta,
                   height: 1.6,
@@ -272,15 +277,17 @@ Future<String?> showAttachmentActionsSheet({
               ],
               Row(
                 children: <Widget>[
-                  Expanded(
-                    child: AppSheetButton(
-                      label: '复制路径',
-                      background: colors.surface2,
-                      foreground: colors.accent,
-                      onTap: () => Navigator.of(sheetContext).pop('copy'),
+                  if (resolved != null) ...<Widget>[
+                    Expanded(
+                      child: AppSheetButton(
+                        label: '复制路径',
+                        background: colors.surface2,
+                        foreground: colors.accent,
+                        onTap: () => Navigator.of(sheetContext).pop('copy'),
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 12),
+                    const SizedBox(width: 12),
+                  ],
                   Expanded(
                     child: AppSheetButton(
                       label: '从正文移除',
@@ -298,8 +305,8 @@ Future<String?> showAttachmentActionsSheet({
     },
   );
 
-  if (action == 'copy') {
-    await Clipboard.setData(ClipboardData(text: path));
+  if (action == 'copy' && resolved != null) {
+    await Clipboard.setData(ClipboardData(text: resolved));
   } else if (action == 'remove') {
     // 附件行就是文本行：清空这一行的文本即可（空段落仍保留，光标停在该行）。
     editor.execute(<EditRequest>[

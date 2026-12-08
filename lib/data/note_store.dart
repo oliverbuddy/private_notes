@@ -112,6 +112,26 @@ class NoteStore {
     return p.join(root.path, relativePath);
   }
 
+  /// 解析正文里的资源路径，并保证结果落在数据目录内。
+  ///
+  /// 正文可以来自导入的第三方 Markdown：`![](../../secret)` 或
+  /// `/data/data/其它应用/…` 这类路径不该让 app 去读、更不该交给系统
+  /// 查看器打开。应用自己写入的资源永远是 `assets/<noteId>/…` 相对路径，
+  /// 所以「越界即拒绝」不会误伤正常数据。
+  ///
+  /// 返回 null 表示路径越界；调用方按「文件不存在」处理即可，不要给用户
+  /// 暴露具体原因（避免把可探测的路径信息回显出来）。
+  String? resolveAssetPath(String path) {
+    final String rootPath = p.normalize(root.path);
+    final String candidate = p.normalize(
+      p.isAbsolute(path) ? path : p.join(rootPath, path),
+    );
+    if (candidate == rootPath || !p.isWithin(rootPath, candidate)) {
+      return null;
+    }
+    return candidate;
+  }
+
   Directory assetDirectoryOf(String noteId) =>
       Directory(p.join(assetsDir.path, noteId));
 

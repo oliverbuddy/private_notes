@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -6,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
 import 'package:super_editor/super_editor.dart';
 import 'package:xiaoji/data/note_repository.dart';
 import 'package:xiaoji/data/note_store.dart';
@@ -31,6 +33,11 @@ import 'package:xiaoji/ui/tag_chip.dart';
 ///  - 附件行（文本 + 卡片外观）回车/退格不能抛异常；
 ///  - 无序/有序/待办三类行的正文左缘一致；
 ///  - 空文档占位提示与光标同一行盒。
+/// 1×1 透明 PNG：验证「真实可解码的图片」在越界路径下也不会被读取。
+const String _tinyPngBase64 =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8'
+    'z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+
 Future<void> _pumpFrames(WidgetTester tester, {int frames = 8}) async {
   for (var i = 0; i < frames; i++) {
     await tester.pump(const Duration(milliseconds: 60));
@@ -234,6 +241,45 @@ void main() {
 
       await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
       await _pumpFrames(tester, frames: 6);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('数据目录之外的图片路径不读取，显示占位', (WidgetTester tester) async {
+      final NoteRepository repository =
+          await _createRepository(tester, 'xiaoji_image_guard_');
+      // 在数据目录之外放一张**真实可解码**的图片：如果不做路径校验，
+      // 详情页会把它读出来显示；校验后只能落到占位（alt 文字）。
+      final Directory outside =
+          Directory.systemTemp.createTempSync('xiaoji_img_outside_');
+      addTearDown(() {
+        if (outside.existsSync()) {
+          outside.deleteSync(recursive: true);
+        }
+      });
+      final File png = File(p.join(outside.path, 'tiny.png'))
+        ..writeAsBytesSync(base64Decode(_tinyPngBase64));
+
+      final Note note = _note('image-guard', '![越界图](${png.path})');
+      await tester.pumpWidget(
+        _buildEditor(repository, note, autoFocus: false),
+      );
+      await _pumpFrames(tester, frames: 12);
+      // 让「读文件头拿尺寸」的异步任务跑完：越界路径应该直接失败。
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 80));
+      });
+      await _pumpFrames(tester, frames: 6);
+
+      expect(
+        find.text('越界图'),
+        findsOneWidget,
+        reason: '越界路径应退回占位图',
+      );
+      expect(
+        find.byType(Image),
+        findsNothing,
+        reason: '不能真的去解码数据目录之外的图片',
+      );
       expect(tester.takeException(), isNull);
     });
   });

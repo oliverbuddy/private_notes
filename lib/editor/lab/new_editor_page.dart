@@ -3307,8 +3307,10 @@ class _NewEditorPageState extends State<NewEditorPage>
   /// 设备上没有能打开该格式的应用时不再只弹一句话，而是给出「分享 /
   /// 复制路径」的兜底弹层（见 [_showNoViewerActions]）。
   Future<void> _openAttachmentFile(String url) async {
-    final String path = widget.repository.store.absoluteAssetPath(url);
-    if (!File(path).existsSync()) {
+    // 越界路径按「文件已丢失」处理：正文可能来自导入的第三方文件，
+    // 不能让 `../` 或任意绝对路径把笔记目录外的文件交给系统查看器。
+    final String? path = widget.repository.store.resolveAssetPath(url);
+    if (path == null || !File(path).existsSync()) {
       showSnack(context, message: '文件已丢失');
       return;
     }
@@ -4315,9 +4317,13 @@ class _LabImageComponentBuilder implements ComponentBuilder {
     final ImageDisplaySize size =
         imageDisplaySizeOf(componentViewModel.imageUrl);
     final String rawPath = imageFilePath(componentViewModel.imageUrl);
-    final String path = rawPath.startsWith('assets/')
-        ? componentViewModel.repository.store.absoluteAssetPath(rawPath)
-        : rawPath;
+    // 只读数据目录内的文件：正文可能来自导入的第三方 Markdown，
+    // `![](../../secret)` 这类路径不能让它去解码任意本地文件。
+    final String? resolved =
+        componentViewModel.repository.store.resolveAssetPath(rawPath);
+    final bool readable = resolved != null;
+    // 越界时传空串：连「读文件头拿尺寸」都短路掉，不会碰到目录外文件。
+    final String path = resolved ?? '';
 
     final Widget image = ImageComponent(
       componentKey: componentContext.componentKey,
@@ -4334,8 +4340,12 @@ class _LabImageComponentBuilder implements ComponentBuilder {
           min: 320,
           max: 1440,
         );
+        if (resolved == null) {
+          // 越界路径连读都不读：直接给破图占位。
+          return _placeholder(componentViewModel);
+        }
         return Image.file(
-          File(path),
+          File(resolved),
           // 由外层的 AdaptiveImageFrame 决定盒子尺寸：
           //  - 普通图片盒子的宽高比 = 原图比例，cover 等价于等比缩放；
           //  - 超长图盒子被限高后才裁切，并显示「长图」角标（微信逻辑）。
@@ -4355,6 +4365,10 @@ class _LabImageComponentBuilder implements ComponentBuilder {
     // 现在 Listener 拿到的是 SizedBox 的紧约束，命中范围严格等于图片框。
     final Widget tappable = _ImageViewerTapArea(
       onTap: () {
+        // 越界路径没有可看的文件：点了不弹查看器。
+        if (!readable) {
+          return;
+        }
         // 点图先退出编辑态：否则键盘/选区手柄会在查看器后面挂着。
         editor.execute(<EditRequest>[const ClearSelectionRequest()]);
         _openViewer(
@@ -4364,12 +4378,17 @@ class _LabImageComponentBuilder implements ComponentBuilder {
           size: size,
         );
       },
-      onLongPress: () => onImageLongPress(
-        componentContext.context,
-        componentViewModel.nodeId,
-        path,
-        size,
-      ),
+      onLongPress: () {
+        if (!readable) {
+          return;
+        }
+        onImageLongPress(
+          componentContext.context,
+          componentViewModel.nodeId,
+          path,
+          size,
+        );
+      },
       child: image,
     );
 
