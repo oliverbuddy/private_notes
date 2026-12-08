@@ -49,6 +49,7 @@ void main() {
         'shareMarkdown',
         'copy',
         'source',
+        'syntax',
         'history',
         'lock',
         'delete',

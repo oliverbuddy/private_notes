@@ -57,6 +57,13 @@ List<SheetAction<String>> buildNoteActions(
         label: '查看 Markdown',
         icon: Icons.code_rounded,
       ),
+      // 支持的语法（含 `==高亮==`、嵌套引用、对齐表格这些工具条放不下的）
+      // 需要一个能查到的地方，否则用户只会用加粗和列表。
+      const SheetAction<String>(
+        value: 'syntax',
+        label: 'Markdown 语法',
+        icon: Icons.help_outline_rounded,
+      ),
       const SheetAction<String>(
         value: 'history',
         label: '历史版本',

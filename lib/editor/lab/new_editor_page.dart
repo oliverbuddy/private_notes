@@ -35,6 +35,7 @@ import '../../util/media_saver.dart';
 import '../../util/attachment_viewer.dart';
 import '../markdown_toolbar.dart';
 import '../markdown_view.dart';
+import '../markdown_syntax_sheet.dart';
 import '../note_image_share.dart';
 import '../note_markdown_share.dart';
 import '../link_editor_sheet.dart';
@@ -1908,6 +1909,9 @@ class _NewEditorPageState extends State<NewEditorPage>
         break;
       case 'source':
         await _showMarkdownSource();
+        break;
+      case 'syntax':
+        await showMarkdownSyntaxSheet(context);
         break;
       case 'shareImage':
         await _shareAsImage();

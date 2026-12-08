@@ -58,16 +58,29 @@ Future<T?> showXiaojiActionSheet<T>({
                     style: AppText.sheetTitle.copyWith(color: colors.text),
                   ),
                 ),
-              for (var i = 0; i < actions.length; i++) ...<Widget>[
-                if (i > 0)
-                  Divider(
-                    height: 0.5,
-                    thickness: 0.5,
-                    indent: AppSpace.lg,
-                    color: colors.divider,
+              // 动作多到超过屏幕（详情页 9 项 + 小屏 / 大字号）时列表要能滚，
+              // 否则 Column 直接溢出：最后几项和「取消」被裁掉，用户点不到。
+              // Flexible 在内容不多时仍然按内容高度收缩，不改变常规观感。
+              Flexible(
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: <Widget>[
+                      for (var i = 0; i < actions.length; i++) ...<Widget>[
+                        if (i > 0)
+                          Divider(
+                            height: 0.5,
+                            thickness: 0.5,
+                            indent: AppSpace.lg,
+                            color: colors.divider,
+                          ),
+                        _ActionRow<T>(action: actions[i]),
+                      ],
+                    ],
                   ),
-                _ActionRow<T>(action: actions[i]),
-              ],
+                ),
+              ),
               const SizedBox(height: 8),
               AppPressable(
                 onTap: () => Navigator.of(sheetContext).pop(),

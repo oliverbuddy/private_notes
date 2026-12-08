@@ -2288,6 +2288,16 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Markdown 源码'), findsNothing);
 
+      // 同一张菜单里的「Markdown 语法」直达速查弹层。
+      await tester.tap(find.byIcon(Icons.more_horiz_rounded));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Markdown 语法'));
+      await tester.pumpAndSettle();
+      expect(find.text('==高亮=='), findsOneWidget);
+      await tester.tap(find.text('知道了'));
+      await tester.pumpAndSettle();
+      expect(find.text('Markdown 语法'), findsNothing);
+
       // 等提示条收掉，避免定时器泄漏。
       await tester.pump(const Duration(seconds: 3));
     });

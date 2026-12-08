@@ -1,15 +1,29 @@
+import 'dart:io';
+
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:super_editor/super_editor.dart';
+import 'package:xiaoji/data/note_repository.dart';
+import 'package:xiaoji/data/note_store.dart';
 import 'package:xiaoji/editor/lab/editor_request_handlers.dart';
 import 'package:xiaoji/editor/lab/markdown_inline.dart';
+import 'package:xiaoji/editor/lab/new_editor_page.dart';
 import 'package:xiaoji/editor/lab/xiaoji_markdown.dart';
+import 'package:xiaoji/models/note.dart';
+import 'package:xiaoji/theme/app_theme.dart';
 
 /// 手打块级 Markdown 标记（`# ` / `> ` / `- ` / `1. ` / 待办）的识别。
 ///
 /// 竞品的共识是「标记 + 空格一敲完就成型」，标记字符不该留在正文里。
-/// 这里覆盖纯函数规则，以及这些请求在真实编辑器上的执行结果。
+/// 这里覆盖纯函数规则、请求在真实编辑器上的执行结果，以及详情页的接线。
 ReplaceNodeRequest _replaceIn(List<EditRequest> requests) =>
     requests.whereType<ReplaceNodeRequest>().single;
+
+Future<void> _pumpFrames(WidgetTester tester, {int frames = 8}) async {
+  for (var i = 0; i < frames; i++) {
+    await tester.pump(const Duration(milliseconds: 60));
+  }
+}
 
 void main() {
   group('块级标记规则', () {
@@ -214,6 +228,88 @@ void main() {
       expect(first, isA<TaskNode>());
       expect((first as TaskNode).isComplete, isFalse);
       expect(first.text.toPlainText(), isEmpty);
+    });
+  });
+
+  group('详情页接线', () {
+    /// 建一个真实临时目录上的仓库（widget 测试里的文件 I/O 要走 runAsync）。
+    Future<NoteRepository> createRepository(WidgetTester tester) async {
+      final Directory tempDir =
+          Directory.systemTemp.createTempSync('xiaoji_prefix_page_');
+      addTearDown(() {
+        if (tempDir.existsSync()) {
+          tempDir.deleteSync(recursive: true);
+        }
+      });
+      late NoteRepository repository;
+      await tester.runAsync(() async {
+        final NoteStore store =
+            await NoteStore.openAt(Directory('${tempDir.path}/Xiaoji'));
+        repository = NoteRepository(store);
+        await repository.load();
+        await repository.upsert(
+          Note(
+            id: 'prefix',
+            created: DateTime(2026, 12, 1, 9),
+            updated: DateTime(2026, 12, 1, 9),
+            body: 'x',
+          ),
+        );
+      });
+      return repository;
+    }
+
+    testWidgets('正文被改成 `- ` 后，详情页自动换成列表项', (
+      WidgetTester tester,
+    ) async {
+      final NoteRepository repository = await createRepository(tester);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          home: NewEditorPage(
+            repository: repository,
+            note: repository.notes.first,
+          ),
+        ),
+      );
+      await _pumpFrames(tester, frames: 12);
+
+      // 走编辑命令改文档（等价于输入法提交），页面监听变化后应触发换块。
+      final Editor editor =
+          tester.widget<SuperEditor>(find.byType(SuperEditor).first).editor;
+      final DocumentNode node = editor.document.getNodeAt(0)!;
+      editor.execute(<EditRequest>[
+        ReplaceNodeRequest(
+          existingNodeId: node.id,
+          newNode: ParagraphNode(
+            id: node.id,
+            text: AttributedText('- '),
+          ),
+        ),
+        ChangeSelectionRequest(
+          DocumentSelection.collapsed(
+            position: DocumentPosition(
+              nodeId: node.id,
+              nodePosition: const TextNodePosition(offset: 2),
+            ),
+          ),
+          SelectionChangeType.placeCaret,
+          SelectionReason.userInteraction,
+        ),
+      ]);
+      await _pumpFrames(tester, frames: 6);
+
+      final DocumentNode first = editor.document.getNodeAt(0)!;
+      expect(
+        first,
+        isA<ListItemNode>(),
+        reason: '详情页没有把 `- ` 换成列表，实际类型：${first.runtimeType}',
+      );
+      expect((first as ListItemNode).type, ListItemType.unordered);
+      expect(first.text.toPlainText(), isEmpty);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 2));
     });
   });
 }
