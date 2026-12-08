@@ -697,7 +697,7 @@ void main() {
           id: 'o1',
           itemType: ListItemType.ordered,
           text: AttributedText('第三步'),
-          metadata: <String, dynamic>{kOrderedStartMetadata: 3},
+          metadata: const <String, dynamic>{kOrderedStartMetadata: 3},
         ),
         ListItemNode(
           id: 'o2',
@@ -724,6 +724,56 @@ void main() {
       final String out = serializeDocumentToXiaojiMarkdown(doc);
       expect(out, '> 引用一行\n\n正文');
       expect(roundTrip(out), out);
+    });
+  });
+
+  group('行内样式与链接的组合', () {
+    test('加粗里含链接：强调标记不能被链接截断', () {
+      // 回归：旧实现遇到链接会先关掉外层 `**`，写出
+      // `**前面 **[链接](u) **后面**` —— 两个 `**` 都被空格挡住、不能闭合，
+      // 渲染出来是字面量星号。
+      const String body = '**前面 [链接](https://a.com) 后面**';
+      expect(roundTrip(body), body);
+    });
+
+    test('链接文字里的行内码写在方括号内部', () {
+      // 写成 `` `[code](url)` `` 会把整段变成行内码，链接语法原样显示。
+      const String body = '[`code`](https://a.com)';
+      expect(roundTrip(body), body);
+    });
+
+    test('链接文字加粗：粗体只作用在链接文字上', () {
+      const String body = '[**粗体链接**](https://a.com)';
+      final String out = roundTrip(body);
+      expect(out, '**[粗体链接](https://a.com)**');
+
+      final MutableDocument again = deserializeXiaojiMarkdown(out);
+      final TextNode line = again.whereType<TextNode>().first;
+      final LinkAttribution? link = line.text.spans
+          .getAllAttributionsAt(0)
+          .whereType<LinkAttribution>()
+          .firstOrNull;
+      expect(link?.plainTextUri, 'https://a.com');
+      expect(
+        line.text.spans.getAllAttributionsAt(0).contains(boldAttribution),
+        isTrue,
+        reason: '链接文字必须还是粗体',
+      );
+    });
+
+    test('加粗 / 删除线里含行内码：围栏不能被内外标记打断', () {
+      for (final String body in <String>[
+        '**前 `code` 后**',
+        '~~前 `code` 后~~',
+        '*前 `code` 后*',
+      ]) {
+        expect(roundTrip(body), body, reason: body);
+      }
+    });
+
+    test('加粗里的链接带 title 时也能原样往返', () {
+      const String body = '**见 [文档](https://a.com "标题") 哦**';
+      expect(roundTrip(body), body);
     });
   });
 }

@@ -1803,32 +1803,98 @@ String _tableSeparator(Object? align) {
 ///
 /// 逐字符扫描：相邻字符的样式集合变化处输出标记的进入/退出符号。
 /// 支持粗体、斜体、删除线、行内码、链接（链接用 getAttributedRange
-/// 拿整段区间，一次性输出 `[文本](url)`）。
+/// 拿整段区间，一次性输出 `[文本](url)`，文本内部的样式递归处理）。
 String _inlineMarkdown(AttributedText attributed) {
+  return _inlineRange(attributed, 0, attributed.toPlainText().length);
+}
+
+/// [_inlineMarkdown] 的区间版本。
+///
+/// [skipLink] 用于「链接文字内部的样式」：递归时要把外层这个链接本身
+/// 跳过，否则会无限递归。
+/// [inherited] 是外层已经打开的标记：内层沿用、不重复写也不提前关闭，
+/// 这样 `**前面 [链接](url) 后面**` 不会被拆成两段各自闭合的 `**`。
+String _inlineRange(
+  AttributedText attributed,
+  int from,
+  int to, {
+  LinkAttribution? skipLink,
+  List<Attribution> inherited = const <Attribution>[],
+}) {
   final plain = attributed.toPlainText();
   final spans = attributed.spans;
   final out = StringBuffer();
 
+  // 行内码不在表里：它是「叶子」样式，由下面的代码分支自己写一对围栏
+  // （内容里的反引号需要更长的围栏），不能当普通开关标记处理。
   final markerOrder = <Attribution, String>{
     boldAttribution: '**',
     italicsAttribution: '*',
     strikethroughAttribution: '~~',
-    codeAttribution: '`',
     highlightAttribution: '==',
   };
 
-  var openMarkers = <Attribution>[];
-  var i = 0;
-  while (i < plain.length) {
-    // 链接优先：整段区间一次性输出。
-    final linkHere =
-        spans.getAllAttributionsAt(i).whereType<LinkAttribution>().firstOrNull;
-    if (linkHere != null) {
-      // 关闭此前打开的标记，链接结束后不再自动重开（组合罕见，简化处理）。
-      for (final marker in openMarkers.reversed) {
-        out.write(markerOrder[marker]);
+  var openMarkers = <Attribution>[...inherited];
+
+  /// 标记边界处被推迟的空白。
+  ///
+  /// `**前面 **后面` 里的 `**` 前面是空格，按 CommonMark 的 flanking 规则
+  /// 不能闭合，会原样显示两个星号（用户看到的是「加粗失效还多了符号」）。
+  /// 所以空白先攒在这里：闭合标记写完再补空白，打开标记之前先补空白。
+  final pendingWs = StringBuffer();
+
+  void flushWs() {
+    if (pendingWs.isEmpty) {
+      return;
+    }
+    out.write(pendingWs.toString());
+    pendingWs.clear();
+  }
+
+  var i = from;
+  while (i < to) {
+    final LinkAttribution? linkHere = spans
+        .getAllAttributionsAt(i)
+        .whereType<LinkAttribution>()
+        .where((LinkAttribution link) => link != skipLink)
+        .firstOrNull;
+    final List<Attribution> actual = spans
+        .getAllAttributionsAt(i)
+        .where((a) => markerOrder.containsKey(a))
+        .toList();
+    // 继承进来的标记在内层始终算「已打开」：内层不重复写、也不提前关。
+    final current = <Attribution>[
+      ...inherited,
+      for (final a in actual)
+        if (!inherited.contains(a)) a,
+    ];
+
+    /// 把标记状态推到 [next]：先关不再需要的（逆序），再开新增的（正序）。
+    void syncMarkers(List<Attribution> next) {
+      if (_sameSet(next, openMarkers)) {
+        return;
       }
-      openMarkers = <Attribution>[];
+      for (final marker in openMarkers.reversed) {
+        if (!next.contains(marker)) {
+          out.write(markerOrder[marker]);
+        }
+      }
+      // 被推迟的空白补在关闭之后：`**前面 **` 里的 `**` 前面是空格，
+      // 按 flanking 规则不能闭合，会原样显示星号。
+      flushWs();
+      for (final marker in markerOrder.keys) {
+        if (next.contains(marker) && !openMarkers.contains(marker)) {
+          out.write(markerOrder[marker]);
+        }
+      }
+      openMarkers = next;
+    }
+
+    if (linkHere != null) {
+      // 强调标记写在方括号外面（`**[链接](url)**` 合法，且能保住链接文字
+      // 的字重）；行内码由递归里的代码分支写在方括号内部，否则整段会变成
+      // 行内码、链接语法原样显示。
+      syncMarkers(current);
       final range = spans.getAttributedRange({linkHere}, i);
       final start = range.start.clamp(0, plain.length);
       final end = (range.end + 1).clamp(0, plain.length);
@@ -1838,26 +1904,35 @@ String _inlineMarkdown(AttributedText attributed) {
       // 裸链接（文字就是地址、且没有 title）：按裸地址写回。自动识别出来
       // 的链接若写成 [url](url)，用户每保存一次源码就被改一遍。
       if (title.isEmpty && inner == linkHere.plainTextUri) {
+        flushWs();
         out.write(inner);
         i = end;
         continue;
       }
       final String suffix =
           title.isEmpty ? '' : ' "${title.replaceAll('"', r'\"')}"';
-      out.write('[$inner](${linkHere.plainTextUri}$suffix)');
+      // 链接文字内部的样式（如 `[**粗**](url)`）在这里递归重建。
+      final String innerMarkdown = _inlineRange(
+        attributed,
+        start,
+        end,
+        skipLink: linkHere,
+        inherited: openMarkers,
+      );
+      flushWs();
+      out.write('[$innerMarkdown](${linkHere.plainTextUri}$suffix)');
       i = end;
       continue;
     }
 
+    // 非链接字符：先把标记状态同步到当前位置，再处理叶子/普通字符。
+    syncMarkers(current);
+
     // 行内码整段输出：内容里自带反引号时要用更长的围栏，
     // 否则 ``a `b` c`` 会被写成 `a `b` c`，下次解析直接断掉。
     if (spans.hasAttributionAt(i, attribution: codeAttribution)) {
-      for (final marker in openMarkers.reversed) {
-        out.write(markerOrder[marker]);
-      }
-      openMarkers = <Attribution>[];
       var end = i;
-      while (end < plain.length &&
+      while (end < to &&
           spans.hasAttributionAt(end, attribution: codeAttribution)) {
         end++;
       }
@@ -1872,38 +1947,31 @@ String _inlineMarkdown(AttributedText attributed) {
       // CommonMark：内容首尾是反引号时，围栏与内容之间各留一个空格。
       final String pad =
           content.startsWith('`') || content.endsWith('`') ? ' ' : '';
+      flushWs();
       out.write('$fence$pad$content$pad$fence');
       i = end;
       continue;
     }
 
-    final current = spans
-        .getAllAttributionsAt(i)
-        .where((a) => markerOrder.containsKey(a))
-        .toList();
-    if (!_sameSet(current, openMarkers)) {
-      // 关闭不再存在的（逆序），打开新增的（正序）。
-      for (final marker in openMarkers.reversed) {
-        if (!current.contains(marker)) {
-          out.write(markerOrder[marker]);
-        }
+    final String ch = plain[i];
+    if (ch.trim().isEmpty) {
+      // 空白先攒着：它到底是留在标记里还是标记外，取决于下一个字符的样式。
+      pendingWs.write(ch);
+    } else {
+      flushWs();
+      if (_needsLiteralEscape(plain, i, current)) {
+        out.write(r'\');
       }
-      for (final marker in markerOrder.keys) {
-        if (current.contains(marker) && !openMarkers.contains(marker)) {
-          out.write(markerOrder[marker]);
-        }
-      }
-      openMarkers = current;
+      out.write(ch);
     }
-    if (_needsLiteralEscape(plain, i, current)) {
-      out.write(r'\');
-    }
-    out.write(plain[i]);
     i++;
   }
   for (final marker in openMarkers.reversed) {
-    out.write(markerOrder[marker]);
+    if (!inherited.contains(marker)) {
+      out.write(markerOrder[marker]);
+    }
   }
+  flushWs();
   return out.toString();
 }
 
