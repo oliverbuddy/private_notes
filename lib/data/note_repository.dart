@@ -126,9 +126,25 @@ class NoteRepository extends ChangeNotifier {
       return plainSummary(note.body).toLowerCase().contains(keyword);
     }).toList();
 
+    // 搜索态加一层相关度：标题命中 > 标签命中 > 正文命中。
+    // 只按时间排的话，一篇「只是提到过」这个词的新笔记会压过标题就是
+    // 这个词的老笔记；同档内部仍按用户选的排序方式。
+    final Map<String, int>? ranks = keyword.isEmpty
+        ? null
+        : <String, int>{
+            for (final Note note in result)
+              note.id: _searchRank(note, keyword),
+          };
+
     result.sort((a, b) {
       if (a.pinned != b.pinned) {
         return a.pinned ? -1 : 1;
+      }
+      if (ranks != null) {
+        final int byRank = ranks[a.id]!.compareTo(ranks[b.id]!);
+        if (byRank != 0) {
+          return byRank;
+        }
       }
       final int byTime;
       switch (sortOrder) {
@@ -151,6 +167,28 @@ class NoteRepository extends ChangeNotifier {
     _visibleCacheKeyword = keyword;
     _visibleCacheSort = sortOrder;
     return result;
+  }
+
+  /// 搜索相关度：标题（首行）命中优先于标签，标签优先于正文。
+  static int _searchRank(Note note, String keyword) {
+    final String title = note.locked ? note.title : _firstLineOf(note.body);
+    final String lowerTitle = title.toLowerCase();
+    if (lowerTitle.startsWith(keyword)) {
+      return 0;
+    }
+    if (lowerTitle.contains(keyword)) {
+      return 1;
+    }
+    if (note.tags.any((tag) => tag.toLowerCase().contains(keyword))) {
+      return 2;
+    }
+    return 3;
+  }
+
+  /// 取首行：不跑 `plainSummary`（那是全篇扫描），排序阶段要便宜。
+  static String _firstLineOf(String body) {
+    final int end = body.indexOf('\n');
+    return end < 0 ? body : body.substring(0, end);
   }
 
   Future<void> load() async {

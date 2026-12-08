@@ -108,6 +108,71 @@ void main() {
       repo.setQuery('   ');
       expect(repo.visibleNotes.length, 2);
     });
+
+    test('标题命中排在正文命中之前（即使正文那条更新）', () async {
+      await seed(<Note>[
+        _note(
+          'body-hit',
+          body: '这里只是提到 flutter 一次',
+          updated: DateTime(2026, 11, 2),
+        ),
+        _note(
+          'title-hit',
+          body: 'flutter 入门\n正文内容',
+          updated: DateTime(2026, 11, 1),
+        ),
+      ]);
+
+      repo.setQuery('flutter');
+      expect(
+        repo.visibleNotes.map((note) => note.id).toList(),
+        <String>['title-hit', 'body-hit'],
+        reason: '标题就是关键词的笔记应该排前面',
+      );
+    });
+
+    test('标签命中排在正文命中之前', () async {
+      await seed(<Note>[
+        _note(
+          'body-hit',
+          // 关键词必须在首行之后：首行算「标题」，那是更高一档的相关度。
+          body: '今天随手记\n这里提到旅行',
+          updated: DateTime(2026, 11, 2),
+        ),
+        _note(
+          'tag-hit',
+          body: '完全不相关',
+          tags: const <String>['旅行'],
+          updated: DateTime(2026, 11, 1),
+        ),
+      ]);
+
+      repo.setQuery('旅行');
+      expect(
+        repo.visibleNotes.map((note) => note.id).toList(),
+        <String>['tag-hit', 'body-hit'],
+      );
+    });
+
+    test('同档相关度内仍按时间倒序，置顶始终第一', () async {
+      await seed(<Note>[
+        _note('old', body: 'flutter 旧', updated: DateTime(2026, 11, 1)),
+        _note('new', body: 'flutter 新', updated: DateTime(2026, 11, 3)),
+        _note(
+          'pinned',
+          body: '只是提到 flutter',
+          pinned: true,
+          updated: DateTime(2026, 10, 1),
+        ),
+      ]);
+
+      repo.setQuery('flutter');
+      expect(
+        repo.visibleNotes.map((note) => note.id).toList(),
+        <String>['pinned', 'new', 'old'],
+        reason: '置顶优先于相关度；同档内按更新时间',
+      );
+    });
   });
 
   group('边界：标签筛选', () {

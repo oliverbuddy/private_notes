@@ -53,9 +53,19 @@ class NoteTileCompact extends StatelessWidget {
     // 只取**首行**：把后续段落压成一行再截断，会让每条看起来
     // 都以「第一句的后半截」开头，扫读时反而更慢。
     // 锁定笔记内存里没有正文，只显示明文标题；旧数据回落到「已锁定」。
-    final summary = note.locked
-        ? (note.title.isEmpty ? '已锁定' : note.title)
-        : notePreviewCache.of(note).firstLine;
+    // 搜索态例外：命中在很后面时，优先把命中那一行顶上来，否则这一行
+    // 永远只露开头，用户看不出为什么命中。
+    final NotePreviewData preview = notePreviewCache.of(note);
+    final bool searching = query.trim().isNotEmpty;
+    final String summary;
+    if (note.locked) {
+      summary = note.title.isEmpty ? '已锁定' : note.title;
+    } else if (!searching) {
+      summary = preview.firstLine;
+    } else {
+      summary =
+          searchSnippet(preview.plainText, query, maxChars: 200).split('\n').first;
+    }
     final style = TextStyle(
       fontSize: AppFontSize.summary,
       height: 1.4,

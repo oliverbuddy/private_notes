@@ -162,4 +162,46 @@ void main() {
     expect(tester.getTopLeft(find.text('小记')).dx, 16);
     expect(tester.getTopLeft(find.byType(NoteTileComfortable).first).dx, 16);
   });
+
+  group('搜索结果摘要', () {
+    testWidgets('命中在正文深处时，摘要定位到命中行', (WidgetTester tester) async {
+      final List<String> lines =
+          List<String>.generate(30, (int i) => '第 $i 行内容');
+      lines[24] = '这里有关键词：小记';
+      final Note note = Note(
+        id: 'search-snippet-deep',
+        created: DateTime(2026, 11, 2, 10),
+        updated: DateTime(2026, 11, 2, 10),
+        body: lines.join('\n'),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          home: Scaffold(
+            body: NoteTileComfortable(
+              note: note,
+              thumbnailPaths: const <String>[],
+              query: '关键词',
+              maxSummaryLines: 2,
+              onTap: () {},
+              onLongPress: () {},
+            ),
+          ),
+        ),
+      );
+
+      expect(
+        find.textContaining('关键词', findRichText: true),
+        findsOneWidget,
+        reason: '命中行必须出现在卡片上',
+      );
+      expect(
+        find.textContaining('第 0 行', findRichText: true),
+        findsNothing,
+        reason: '不应再从正文开头截取',
+      );
+    });
+  });
 }
+

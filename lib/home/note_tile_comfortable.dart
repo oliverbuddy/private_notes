@@ -178,7 +178,9 @@ class NoteTileComfortable extends StatelessWidget {
                       Text.rich(
                         TextSpan(
                           children: highlightSpans(
-                            text: plainText,
+                            // 命中可能在很后面：从命中那一行取摘要，卡片上
+                            // 才看得见高亮，而不是永远只露开头两行。
+                            text: searchSnippet(plainText, query),
                             query: query,
                             style: summaryStyle,
                             highlightColor: colors.searchHit,
