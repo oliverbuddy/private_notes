@@ -506,3 +506,113 @@ String? matchCodeFenceOpening(String text) {
   }
   return match.group(1) ?? '';
 }
+
+/// 手打块级标记后敲空格 → 把这一行换成对应块。
+///
+/// 与上面的行内识别同一个思路（也是同一处调用）：Typora / Obsidian /
+/// 语雀里 `#`、`>`、`-`、`1.` 是「意图」而不是要显示的文字，敲完空格
+/// 整行立刻成型。小记此前只有底部工具条能加块格式，手打标记会以字面量
+/// 留在正文里（用户反馈「md 标签没有识别到」）。
+///
+/// 只认「整行恰好是标记 + 一个空格、光标在行尾」：
+///  - `# ` … `###### ` → 一~六级标题
+///  - `> ` → 引用
+///  - `- ` / `* ` / `+ ` → 无序列表
+///  - `1. ` / `1) ` → 有序列表（起始编号沿用用户输入的数值）
+///  - 无序列表项里的 `[ ] ` / `[x] ` → 待办
+///
+/// 带正文的行（`# 标题`）不命中：那条路径属于 Markdown 解析（粘贴 /
+/// 导入），逐键改写会把用户正在输入的内容反复重排。
+List<EditRequest>? blockPrefixRequests({
+  required TextNode node,
+  required int caret,
+}) {
+  final String text = node.text.toPlainText();
+  if (caret != text.length || text.length < 2 || !text.endsWith(' ')) {
+    return null;
+  }
+  final String marker = text.substring(0, text.length - 1);
+  final DocumentNode? replacement = _blockForTypedMarker(node, marker);
+  if (replacement == null) {
+    return null;
+  }
+  return <EditRequest>[
+    ReplaceNodeRequest(existingNodeId: node.id, newNode: replacement),
+    ChangeSelectionRequest(
+      DocumentSelection.collapsed(
+        position: DocumentPosition(
+          nodeId: replacement.id,
+          nodePosition: const TextNodePosition(offset: 0),
+        ),
+      ),
+      SelectionChangeType.placeCaret,
+      SelectionReason.userInteraction,
+    ),
+  ];
+}
+
+/// 把标记映射成目标块；不认识的标记返回 null（调用方保持原样）。
+DocumentNode? _blockForTypedMarker(TextNode node, String marker) {
+  if (node is ParagraphNode) {
+    final Object? blockType = node.getMetadataValue(NodeMetadata.blockType);
+    // 已经是标题 / 引用 / 代码块：不再套一层，否则 `> ` 打在代码块里
+    // 会把代码改成引用（那里的 `>` 是内容）。
+    if (blockType != null && blockType != paragraphAttribution) {
+      return null;
+    }
+    final RegExpMatch? heading = RegExp(r'^(#{1,6})$').firstMatch(marker);
+    if (heading != null) {
+      final Attribution type = switch (heading.group(1)!.length) {
+        1 => header1Attribution,
+        2 => header2Attribution,
+        3 => header3Attribution,
+        4 => header4Attribution,
+        5 => header5Attribution,
+        _ => header6Attribution,
+      };
+      return ParagraphNode(
+        id: node.id,
+        text: AttributedText(),
+        metadata: <String, dynamic>{NodeMetadata.blockType: type},
+      );
+    }
+    if (marker == '>') {
+      return ParagraphNode(
+        id: node.id,
+        text: AttributedText(),
+        metadata: const <String, dynamic>{
+          NodeMetadata.blockType: blockquoteAttribution,
+        },
+      );
+    }
+    if (marker == '-' || marker == '*' || marker == '+') {
+      return ListItemNode.unordered(id: node.id, text: AttributedText());
+    }
+    final RegExpMatch? ordered =
+        RegExp(r'^(\d{1,9})[.)]$').firstMatch(marker);
+    if (ordered != null) {
+      final int start = int.tryParse(ordered.group(1)!) ?? 1;
+      // 用户手打的起始编号要保留（`3. ` 就是第三条开始的列表）。
+      return ListItemNode.ordered(
+        id: node.id,
+        text: AttributedText(),
+        metadata: start > 1
+            ? <String, dynamic>{kOrderedStartMetadata: start}
+            : null,
+      );
+    }
+  }
+  if (node is ListItemNode &&
+      node.type == ListItemType.unordered &&
+      node.indent == 0) {
+    final RegExpMatch? task = RegExp(r'^\[([ xX])\]$').firstMatch(marker);
+    if (task != null) {
+      return TaskNode(
+        id: node.id,
+        text: AttributedText(),
+        isComplete: task.group(1) != ' ',
+      );
+    }
+  }
+  return null;
+}

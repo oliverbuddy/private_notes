@@ -222,6 +222,13 @@ class _NewEditorPageState extends State<NewEditorPage>
   /// 行内 Markdown（`**粗**` / `` `码` `` / 链接）识别是否已排队。
   bool _inlineScheduled = false;
 
+  /// 撤销 / 重做之后的这一帧跳过 Markdown 自动识别。
+  ///
+  /// 撤销会把「`- ` → 列表」「`**粗**` → 样式」这类改写还原成标记文本，
+  /// 光标也落在行尾；若立刻重新识别，用户按一次撤销看起来什么都没发生
+  /// （下一帧又变回去）。
+  bool _skipMarkdownRecognition = false;
+
   /// SuperEditor 自己的焦点节点。面板关闭后（选区可能被清空）用
   /// requestFocus 把 IME 和光标一起接回来，避免「键盘在、光标没了」。
   final FocusNode _editorFocus = FocusNode(debugLabel: 'xiaoji-editor');
@@ -2568,6 +2575,18 @@ class _NewEditorPageState extends State<NewEditorPage>
     }
   }
 
+  /// 执行一次撤销 / 重做，并跳过随后那一帧的 Markdown 自动识别。
+  ///
+  /// 见 [_skipMarkdownRecognition]：否则撤销「`- ` → 列表」这类改写后，
+  /// 下一帧又会被自动识别改回去，撤销看起来无效。
+  void _runHistory(void Function() action) {
+    _skipMarkdownRecognition = true;
+    action();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _skipMarkdownRecognition = false;
+    });
+  }
+
   /// 手动输入的 Markdown 行内标记识别是否已排队。
   ///
   /// 与块级快捷输入不同，行内样式**全平台**都识别：手机用户同样会手打
@@ -2589,7 +2608,7 @@ class _NewEditorPageState extends State<NewEditorPage>
   /// 反引号/星号是代码本身）。一次 `execute` 内完成「打样式 + 删标记 +
   /// 挪光标」，用户看到的效果就是一敲完即时成型。
   void _applyInlineMarkdown() {
-    if (_disposed || !mounted) {
+    if (_disposed || !mounted || _skipMarkdownRecognition) {
       return;
     }
     // 组词期间不碰文档，否则输入法下一次提交会把改写覆盖回去。
@@ -2604,14 +2623,26 @@ class _NewEditorPageState extends State<NewEditorPage>
       return;
     }
     final DocumentNode? node = _document.getNodeById(selection.extent.nodeId);
-    if (node is! ParagraphNode) {
-      return;
-    }
-    if (node.getMetadataValue(NodeMetadata.blockType) == codeAttribution) {
+    if (node is! TextNode) {
       return;
     }
     final NodePosition position = selection.extent.nodePosition;
     if (position is! TextNodePosition) {
+      return;
+    }
+    // 块级标记优先（`# ` / `- ` / `> ` / `1. ` / 待办 `[ ] `）：命中后
+    // 这一行已经被换成空块，不需要再走行内识别。
+    final List<EditRequest>? blockRequests =
+        blockPrefixRequests(node: node, caret: position.offset);
+    if (blockRequests != null) {
+      _editor.execute(blockRequests);
+      _refreshActiveCommands();
+      return;
+    }
+    if (node is! ParagraphNode) {
+      return;
+    }
+    if (node.getMetadataValue(NodeMetadata.blockType) == codeAttribution) {
       return;
     }
     final List<EditRequest>? requests = inlineMarkdownRequests(
@@ -2655,7 +2686,7 @@ class _NewEditorPageState extends State<NewEditorPage>
   /// 每次粘贴最多跑一次，不做逐键全量扫描：逐键的场景已经由
   /// [_applyInlineMarkdown] 覆盖，两者叠加只会打碎撤销栈。
   void _sweepInlineMarkdown() {
-    if (_disposed || !mounted) {
+    if (_disposed || !mounted || _skipMarkdownRecognition) {
       return;
     }
     // 组词期间不碰文档，否则输入法下一次提交会把改写覆盖回去。
@@ -4158,8 +4189,8 @@ class _NewEditorPageState extends State<NewEditorPage>
                           active: active,
                           // 工具栏新布局：标签入口 + 撤销/还原（顶栏已精简）。
                           onEditTags: _editTagsFromToolbar,
-                          onUndo: _editor.undo,
-                          onRedo: _editor.redo,
+                          onUndo: () => _runHistory(_editor.undo),
+                          onRedo: () => _runHistory(_editor.redo),
                           canUndo: canUndo,
                           canRedo: canRedo,
                         ),
