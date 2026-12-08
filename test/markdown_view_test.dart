@@ -225,6 +225,29 @@ void main() {
     });
   });
 
+  group('裸链接', () {
+    test('摘要里的裸地址渲染成主色下划线，不显示成普通文字', () {
+      final List<InlineSpan> spans = markdownSpans(
+        '看 https://example.com/a 这个',
+        const TextStyle(fontSize: 17),
+        AppColors.light,
+      );
+      final TextSpan urlSpan = spans
+          .whereType<TextSpan>()
+          .firstWhere((TextSpan span) => span.text == 'https://example.com/a');
+      expect(urlSpan.style?.color, AppColors.light.accent);
+      expect(urlSpan.style?.decoration, TextDecoration.underline);
+    });
+
+    test('Markdown 链接不会被再识别一次', () {
+      expect(
+        render('[文字](https://example.com)'),
+        '文字',
+        reason: '链接只留文字；地址不能被当成第二个裸链接',
+      );
+    });
+  });
+
   group('excerptSource', () {
     test('表格行压成单行，分隔行不出现', () {
       final String source = excerptSource(

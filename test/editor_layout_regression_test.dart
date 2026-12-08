@@ -1047,7 +1047,11 @@ void main() {
       final double topBefore = tester.getRect(cell).top;
 
       await tester.tap(cell);
-      await _pumpFrames(tester, frames: 6);
+      await tester.pumpAndSettle();
+      // 点单元格现在会打开编辑弹层：先收起，再继续验证「点表格不动光标」。
+      expect(find.text('保存'), findsOneWidget, reason: '点格子应打开单元格编辑弹层');
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
       final Rect? caretAfter =
           caret.evaluate().isEmpty ? null : tester.getRect(caret);
       expect(
@@ -1095,6 +1099,63 @@ void main() {
         findsWidgets,
         reason: '胶囊要自带 Material，否则 InkWell 与 DefaultTextStyle 都拿不到',
       );
+    });
+
+    testWidgets('点单元格改字并保存，改动写回 Markdown', (
+      WidgetTester tester,
+    ) async {
+      final NoteRepository repository =
+          await _createRepository(tester, 'xiaoji_table_edit_');
+      await tester.pumpWidget(
+        _buildEditor(
+          repository,
+          _note('table-edit', '| 名称 | 数量 |\n| --- | --- |\n| 苹果 | 3 |'),
+          autoFocus: false,
+        ),
+      );
+      await _pumpFrames(tester, frames: 12);
+
+      await tester.tap(find.textContaining('苹果', findRichText: true));
+      await tester.pumpAndSettle();
+      expect(find.text('第 2 行 · 第 1 列'), findsOneWidget);
+
+      await tester.enterText(find.byType(TextField), '香蕉');
+      await tester.pump();
+      await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('香蕉', findRichText: true), findsOneWidget);
+      expect(find.textContaining('苹果', findRichText: true), findsNothing);
+    });
+
+    testWidgets('弹层里插入行：表格结构真的变了', (WidgetTester tester) async {
+      final NoteRepository repository =
+          await _createRepository(tester, 'xiaoji_table_row_');
+      await tester.pumpWidget(
+        _buildEditor(
+          repository,
+          _note('table-row', '| 名称 | 数量 |\n| --- | --- |\n| 苹果 | 3 |'),
+          autoFocus: false,
+        ),
+      );
+      await _pumpFrames(tester, frames: 12);
+
+      // 原数据在第 2 行；在它上方插一行后应该被顶到第 3 行。
+      await tester.tap(find.textContaining('苹果', findRichText: true));
+      await tester.pumpAndSettle();
+      expect(find.text('第 2 行 · 第 1 列'), findsOneWidget);
+      await tester.tap(find.text('上方插入行'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.textContaining('苹果', findRichText: true));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('第 3 行 · 第 1 列'),
+        findsOneWidget,
+        reason: '上方插入一行后，原数据行必须整体下移',
+      );
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
     });
   });
 

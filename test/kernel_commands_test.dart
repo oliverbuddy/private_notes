@@ -479,4 +479,64 @@ void main() {
     );
     expect(commands.computeActiveCommands(), contains(MarkdownCommand.bold));
   });
+
+  group('插入表格', () {
+    test('空段落原地变表格，光标落到表格下方的新段落', () {
+      placeCaretAt(0);
+
+      commands.handleCommand(MarkdownCommand.table);
+
+      final TableBlockNode table = document.whereType<TableBlockNode>().single;
+      expect(table.rowCount, 3);
+      expect(table.columnCount, 3);
+      expect(
+        table.getCell(rowIndex: 0, columnIndex: 0).text.toPlainText(),
+        '',
+      );
+
+      final int tableIndex = document.getNodeIndexById(table.id);
+      final DocumentNode after = document.getNodeAt(tableIndex + 1)!;
+      expect(after, isA<ParagraphNode>(), reason: '表格后面要垫空段落接住光标');
+      expect((after as ParagraphNode).text.isEmpty, isTrue);
+      expect(
+        composer.selection?.extent.nodeId,
+        after.id,
+        reason: '光标必须离开只读表格，否则键盘弹出来没地方输入',
+      );
+    });
+
+    test('有内容的段落：表格插在它后面，原文字不动', () {
+      document = deserializeXiaojiMarkdown('前面一段。');
+      composer = MutableDocumentComposer();
+      editor = createDefaultDocumentEditor(
+        document: document,
+        composer: composer,
+        isHistoryEnabled: true,
+      );
+      ops = CommonEditorOperations(
+        document: document,
+        editor: editor,
+        composer: composer,
+        documentLayoutResolver: () =>
+            throw UnimplementedError('命令映射不依赖布局解析器'),
+      );
+      commands = KernelCommands(
+        editor: editor,
+        document: document,
+        composer: composer,
+        ops: ops,
+      );
+      placeCaretAt(0, offset: 3);
+
+      commands.handleCommand(MarkdownCommand.table);
+
+      expect(document.getNodeAt(0), isA<ParagraphNode>());
+      expect(
+        (document.getNodeAt(0)! as ParagraphNode).text.toPlainText(),
+        '前面一段。',
+      );
+      expect(document.getNodeAt(1), isA<TableBlockNode>());
+      expect(document.getNodeAt(2), isA<ParagraphNode>());
+    });
+  });
 }

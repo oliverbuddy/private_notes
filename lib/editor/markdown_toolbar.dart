@@ -29,6 +29,7 @@ enum MarkdownCommand {
   link,
   codeBlock,
   divider,
+  table,
   indent,
   outdent,
 }
@@ -616,7 +617,7 @@ class _ActionGrid extends StatelessWidget {
   }
 }
 
-/// 插入面板：无序/有序/分隔线/代码块/缩进/减少缩进，两行三列。
+/// 插入面板：无序/有序/分隔线/代码块/缩进/减少缩进/表格，两行四列。
 class MarkdownInsertPanel extends StatelessWidget {
   const MarkdownInsertPanel({
     super.key,
@@ -641,31 +642,14 @@ class MarkdownInsertPanel extends StatelessWidget {
     (MarkdownCommand.ordered, Icons.format_list_numbered_rounded, '有序'),
     (MarkdownCommand.divider, Icons.horizontal_rule_rounded, '分隔线'),
     (MarkdownCommand.codeBlock, Icons.code_rounded, '代码块'),
+    (MarkdownCommand.table, Icons.grid_on_rounded, '表格'),
     (MarkdownCommand.indent, Icons.format_indent_increase_rounded, '缩进'),
     (MarkdownCommand.outdent, Icons.format_indent_decrease_rounded, '减少缩进'),
   ];
 
   @override
   Widget build(BuildContext context) {
-    final colors = AppColors.of(context);
-    Widget row(List<(MarkdownCommand, IconData, String)> rowItems) {
-      return Row(
-        children: <Widget>[
-          for (var i = 0; i < rowItems.length; i++) ...<Widget>[
-            if (i > 0) const SizedBox(width: 8),
-            Expanded(
-              child: _ActionCell(
-                icon: rowItems[i].$2,
-                label: rowItems[i].$3,
-                selected: active.contains(rowItems[i].$1),
-                onTap: () => onPick(rowItems[i].$1),
-              ),
-            ),
-          ],
-        ],
-      );
-    }
-
+    final AppColors colors = AppColors.of(context);
     return Container(
       height: height,
       decoration: BoxDecoration(
@@ -675,13 +659,9 @@ class MarkdownInsertPanel extends StatelessWidget {
             : null,
       ),
       padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-        children: <Widget>[
-          row(_items.sublist(0, 3)),
-          const SizedBox(height: 8),
-          row(_items.sublist(3)),
-        ],
+      child: Center(
+        // 四列网格：两行装下全部 7 项，行高与其它面板一致。
+        child: _ActionGrid(columns: 4, items: _items, active: active, onPicked: onPick),
       ),
     );
   }

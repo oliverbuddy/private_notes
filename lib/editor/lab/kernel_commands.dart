@@ -2,6 +2,7 @@ import 'package:flutter/services.dart' show TextAffinity;
 import 'package:super_editor/super_editor.dart';
 
 import '../markdown_toolbar.dart';
+import 'table_editing.dart';
 import 'xiaoji_markdown.dart';
 
 /// super_editor 内核的命令映射层（M2）。
@@ -85,6 +86,9 @@ class KernelCommands {
         break;
       case MarkdownCommand.divider:
         _insertDivider();
+        break;
+      case MarkdownCommand.table:
+        _insertTable();
         break;
       case MarkdownCommand.indent:
         _indent(true);
@@ -560,6 +564,59 @@ class KernelCommands {
     editor.execute(<EditRequest>[
       InsertNodeAtCaretRequest(
         node: HorizontalRuleNode(id: Editor.createNodeId()),
+      ),
+    ]);
+  }
+
+  // ---------------------------------------------------------------------------
+  // 表格
+  // ---------------------------------------------------------------------------
+
+  /// 插入一张 3×3 空表格（首行为表头），光标落到表格下方的空段落。
+  ///
+  /// 单元格是只读网格，靠点按进编辑弹层：光标若留在表格上有两个问题 ——
+  /// 键盘弹出来却没地方输入，用户以为卡住；插入表格后想接着写字还得自己
+  /// 点空白。所以这里固定垫一个空段落接住光标。
+  void _insertTable() {
+    final DocumentSelection? selection = composer.selection;
+    if (selection == null) {
+      return;
+    }
+    if (selection.base.nodeId != selection.extent.nodeId) {
+      return;
+    }
+    final DocumentNode? node = document.getNodeById(selection.extent.nodeId);
+    if (node is! ParagraphNode) {
+      return;
+    }
+    if (node.getMetadataValue(NodeMetadata.blockType) == codeAttribution) {
+      return;
+    }
+
+    final TableBlockNode table = TableEditing.empty();
+    final ParagraphNode trailing = ParagraphNode(
+      id: Editor.createNodeId(),
+      text: AttributedText(''),
+    );
+    editor.execute(<EditRequest>[
+      if (node.text.isEmpty)
+        // 空段落原地变表格：不凭空多出一个空行。
+        ReplaceNodeRequest(existingNodeId: node.id, newNode: table)
+      else
+        InsertNodeAfterNodeRequest(existingNodeId: node.id, newNode: table),
+      InsertNodeAfterNodeRequest(
+        existingNodeId: table.id,
+        newNode: trailing,
+      ),
+      ChangeSelectionRequest(
+        DocumentSelection.collapsed(
+          position: DocumentPosition(
+            nodeId: trailing.id,
+            nodePosition: const TextNodePosition(offset: 0),
+          ),
+        ),
+        SelectionChangeType.insertContent,
+        SelectionReason.userInteraction,
       ),
     ]);
   }

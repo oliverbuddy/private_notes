@@ -491,4 +491,78 @@ void main() {
     final MutableDocument again = deserializeXiaojiMarkdown(back);
     expect(again.whereType<TableBlockNode>().single.rowCount, 2);
   });
+
+  group('裸链接自动识别', () {
+    LinkAttribution? linkAt(MutableDocument doc, int offset) {
+      final ParagraphNode paragraph =
+          doc.whereType<ParagraphNode>().first;
+      return paragraph.text.spans
+          .getAllAttributionsAt(offset)
+          .whereType<LinkAttribution>()
+          .firstOrNull;
+    }
+
+    test('正文里的 https 地址变成链接，保存时原样写回', () {
+      const String body = '参考 https://example.com/a?b=1 这段';
+      final MutableDocument doc = deserializeXiaojiMarkdown(body);
+      final LinkAttribution? link = linkAt(doc, '参考 '.length);
+      expect(link, isNotNull, reason: '裸地址应该识别成链接');
+      expect(link!.plainTextUri, 'https://example.com/a?b=1');
+
+      final String out = serializeDocumentToXiaojiMarkdown(doc);
+      expect(out, body, reason: '不能偷偷改写成 [url](url)');
+      expect(roundTrip(out), out, reason: '往返必须幂等');
+    });
+
+    test('中文标点不会被吞进链接', () {
+      const String body = '见 https://example.com/x。后面还有字';
+      final MutableDocument doc = deserializeXiaojiMarkdown(body);
+      final LinkAttribution? link = linkAt(doc, '见 '.length);
+      expect(link?.plainTextUri, 'https://example.com/x');
+      expect(serializeDocumentToXiaojiMarkdown(doc), body);
+    });
+
+    test('括号成对时属于地址，不成对时收尾', () {
+      final MutableDocument paired = deserializeXiaojiMarkdown(
+        'https://example.com/a_(b)',
+      );
+      expect(
+        linkAt(paired, 0)?.plainTextUri,
+        'https://example.com/a_(b)',
+      );
+
+      final MutableDocument wrapped =
+          deserializeXiaojiMarkdown('(https://example.com/a)');
+      expect(linkAt(wrapped, 1)?.plainTextUri, 'https://example.com/a');
+    });
+
+    test('代码块与行内码里的地址保持原样', () {
+      final MutableDocument block = deserializeXiaojiMarkdown(
+        '```\nhttps://example.com\n```',
+      );
+      expect(
+        block
+            .whereType<ParagraphNode>()
+            .first
+            .text
+            .spans
+            .getAllAttributionsAt(0)
+            .whereType<LinkAttribution>(),
+        isEmpty,
+      );
+
+      final MutableDocument inline =
+          deserializeXiaojiMarkdown('`https://example.com` 是行内码');
+      expect(linkAt(inline, 0), isNull);
+    });
+
+    test('已有的 Markdown 链接不受影响，也不会嵌套', () {
+      const String body = '[点这里](https://example.com) 和 https://b.com';
+      final MutableDocument doc = deserializeXiaojiMarkdown(body);
+      final String out = serializeDocumentToXiaojiMarkdown(doc);
+      expect(out, contains('[点这里](https://example.com)'));
+      expect(out, contains('https://b.com'));
+      expect(roundTrip(out), out);
+    });
+  });
 }

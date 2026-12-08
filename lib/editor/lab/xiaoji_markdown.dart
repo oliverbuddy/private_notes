@@ -142,6 +142,115 @@ AttributedText? _highlightToAttribution(AttributedText source) {
   return result;
 }
 
+/// 裸链接：正文里直接写 `https://…` 也要能点。
+///
+/// 只认带协议头的完整地址 —— `www.example.com` / `example.com` 无法可靠
+/// 判断是不是网址（可能是文件名、包名），宁可不识别。字符集刻意不含
+/// 空白、尖括号与引号，中文标点天然成为边界。
+final RegExp _bareUrlPattern = RegExp(
+  r'https?://[A-Za-z0-9\-._~:/?#\[\]@!$&()*+,;=%]+',
+);
+
+/// 把正文里的裸链接变成链接属性（代码块与行内码保持原样）。
+///
+/// 与 Typora / 语雀 一致：粘贴一个网址进来就能直接点开，不用手动补
+/// `[]()`。序列化时文字与地址相同的链接会按裸地址写回（见
+/// [_inlineMarkdown]），所以往返不改变用户源码。
+void _applyAutoLinks(MutableDocument document) {
+  for (var i = 0; i < document.nodeCount; i++) {
+    final DocumentNode? node = document.getNodeAt(i);
+    // TableBlockNode 不是 TextNode：表格单元格是只读内容，点不了链接，
+    // 这里不染色（染了反而像「能点但没反应」）。
+    if (node is! TextNode) {
+      continue;
+    }
+    if (node.getMetadataValue(NodeMetadata.blockType) == codeAttribution) {
+      continue;
+    }
+    final AttributedText? linked = _autoLinkText(node.text);
+    if (linked == null) {
+      continue;
+    }
+    document.replaceNodeById(node.id, node.copyTextNodeWith(text: linked));
+  }
+}
+
+/// 给一段文本里的裸链接加 [LinkAttribution]；没有可加的返回 null。
+AttributedText? _autoLinkText(AttributedText source) {
+  final String plain = source.toPlainText();
+  if (!plain.contains('://')) {
+    return null;
+  }
+  final List<({int start, int end})> ranges = <({int start, int end})>[];
+  for (final RegExpMatch match in _bareUrlPattern.allMatches(plain)) {
+    final int start = match.start;
+    final int end = _trimUrlEnd(plain, start, match.end);
+    if (end <= start) {
+      continue;
+    }
+    // 行内码里的地址是示例代码，不是可点链接。
+    if (source.spans.hasAttributionAt(start, attribution: codeAttribution)) {
+      continue;
+    }
+    // 已经是链接（`[文字](地址)`）：不要重复叠加，否则序列化会嵌套。
+    if (source.spans
+        .getAllAttributionsAt(start)
+        .whereType<LinkAttribution>()
+        .isNotEmpty) {
+      continue;
+    }
+    ranges.add((start: start, end: end - 1));
+  }
+  if (ranges.isEmpty) {
+    return null;
+  }
+
+  final AttributedText result = AttributedText(plain);
+  if (plain.isNotEmpty) {
+    final spans = source.spans.getAttributionSpansInRange(
+      attributionFilter: (Attribution _) => true,
+      start: 0,
+      end: plain.length - 1,
+    );
+    for (final span in spans) {
+      result.addAttribution(span.attribution, SpanRange(span.start, span.end));
+    }
+  }
+  for (final ({int start, int end}) range in ranges) {
+    result.addAttribution(
+      LinkAttribution(plain.substring(range.start, range.end + 1)),
+      SpanRange(range.start, range.end),
+    );
+  }
+  return result;
+}
+
+/// URL 结尾的标点不算地址的一部分：`见 https://a.com。`、`(https://a.com)`
+/// 这两种写法都很常见。
+int _trimUrlEnd(String text, int start, int end) {
+  var e = end;
+  while (e > start) {
+    final String ch = text[e - 1];
+    if (ch == ')') {
+      // 括号成对说明它属于地址本身（如维基百科词条），不成对才去掉。
+      final String candidate = text.substring(start, e);
+      final int opens = '('.allMatches(candidate).length;
+      final int closes = ')'.allMatches(candidate).length;
+      if (opens >= closes) {
+        break;
+      }
+      e--;
+      continue;
+    }
+    if ('.,;:!?\'"'.contains(ch)) {
+      e--;
+      continue;
+    }
+    break;
+  }
+  return e;
+}
+
 /// 对所有文本节点应用 `==高亮==`（代码块内部保持原样）。
 void _applyHighlights(MutableDocument document) {
   for (var i = 0; i < document.nodeCount; i++) {
@@ -648,6 +757,8 @@ MutableDocument deserializeXiaojiMarkdown(String md) {
   _restoreCodeFenceLanguages(document, codeLanguages);
   _applyHighlights(document);
   _restoreLinkTitles(document, links.titles);
+  // 裸链接识别放在所有文本改写之后：位置以最终文本为准。
+  _applyAutoLinks(document);
   _restoreTableCellBreaks(document);
   // 内核解析器不认分隔行的对齐（表头固定写成 center、`:---` 也被丢掉），
   // 必须按源码把对齐回填到每一格，否则「标题栏设了左对齐，重开变居中」。
@@ -1602,6 +1713,13 @@ String _inlineMarkdown(AttributedText attributed) {
       final inner = plain.substring(start, end);
       final String title =
           linkHere is XiaojiLinkAttribution ? linkHere.title : '';
+      // 裸链接（文字就是地址、且没有 title）：按裸地址写回。自动识别出来
+      // 的链接若写成 [url](url)，用户每保存一次源码就被改一遍。
+      if (title.isEmpty && inner == linkHere.plainTextUri) {
+        out.write(inner);
+        i = end;
+        continue;
+      }
       final String suffix =
           title.isEmpty ? '' : ' "${title.replaceAll('"', r'\"')}"';
       out.write('[$inner](${linkHere.plainTextUri}$suffix)');

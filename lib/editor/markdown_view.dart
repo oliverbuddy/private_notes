@@ -530,7 +530,9 @@ final RegExp _inlinePattern = RegExp(
   r'|\[([^\]\n]*)\]\(([^)\n]*)\)'
   r'|\*([^*\n]+)\*'
   r'|#([^\s#，。！？、,.!?]+)'
-  r'|==([^=\n]+)==',
+  r'|==([^=\n]+)=='
+  // 裸链接：与详情页的自动识别同一套字符边界，中文标点天然收尾。
+  r'|(https?://[A-Za-z0-9\-._~:/?#\[\]@!$&()*+,;=%]+)',
 );
 
 List<InlineSpan> _inline(String text, TextStyle style, AppColors colors) {
@@ -548,6 +550,7 @@ List<InlineSpan> _inline(String text, TextStyle style, AppColors colors) {
     final italic = match.group(6);
     final tag = match.group(7);
     final highlight = match.group(8);
+    final bareUrl = match.group(9);
 
     if (bold != null) {
       // 正文强调用 600：中文 500 与 400 的字面差几乎看不见（见 AppWeight 注释）。
@@ -591,6 +594,16 @@ List<InlineSpan> _inline(String text, TextStyle style, AppColors colors) {
       spans.add(TextSpan(
         text: highlight,
         style: style.copyWith(backgroundColor: colors.accentBg),
+      ));
+    } else if (bareUrl != null) {
+      // 裸链接：与详情页的链接同一套主色 + 下划线，摘要里也能一眼看出是网址。
+      spans.add(TextSpan(
+        text: bareUrl,
+        style: style.copyWith(
+          color: colors.accent,
+          decoration: TextDecoration.underline,
+          decorationColor: colors.accent,
+        ),
       ));
     } else if (tag != null) {
       // 标签胶囊按「正文里的行内标记」处理：字号压到正文的 0.75

@@ -4,8 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:super_editor/super_editor.dart';
 
 import '../../theme/app_theme.dart';
+import '../../ui/show_sheet.dart';
 import '../../ui/table_columns.dart';
 import 'selection_toolbar.dart';
+import 'table_editing.dart';
 
 /// 手机端表格组件：按内容定列宽，超宽横向滚动，单元格文本可选中复制。
 ///
@@ -18,7 +20,11 @@ import 'selection_toolbar.dart';
 /// 列宽走 [TableColumnSizer]（与主页列表预览、分享长图共用）：按内容定宽、
 /// 封顶 156dp、不足正文宽时补满；超过正文宽时横向滚动，不压缩列宽。
 class MobileTableComponentBuilder extends MarkdownTableComponentBuilder {
-  const MobileTableComponentBuilder() : super();
+  const MobileTableComponentBuilder({this.editor}) : super();
+
+  /// 传进来才允许「点单元格编辑」：没有编辑器（纯展示、测试）时表格
+  /// 保持只读，点格子不弹任何东西。
+  final Editor? editor;
 
   @override
   Widget? createComponent(
@@ -33,6 +39,7 @@ class MobileTableComponentBuilder extends MarkdownTableComponentBuilder {
     return MobileTable(
       componentKey: componentContext.componentKey,
       viewModel: componentViewModel,
+      editor: editor,
     );
   }
 }
@@ -43,12 +50,16 @@ class MobileTable extends StatefulWidget {
     super.key,
     required this.componentKey,
     required this.viewModel,
+    this.editor,
   });
 
   /// 文档布局用来定位与测量这一块的 key，必须挂在最外层。
   final GlobalKey componentKey;
 
   final MarkdownTableViewModel viewModel;
+
+  /// 非空时点单元格可以进编辑弹层；为空则整表只读。
+  final Editor? editor;
 
   @override
   State<MobileTable> createState() => _MobileTableState();
@@ -217,8 +228,8 @@ class _MobileTableState extends State<MobileTable> {
             i: FixedColumnWidth(layout.widths[i]),
         },
         children: <TableRow>[
-          for (final List<MarkdownTableCellViewModel> row in rows)
-            _buildRow(context, row),
+          for (var r = 0; r < rows.length; r++)
+            _buildRow(context, rows[r], r),
         ],
       ),
     );
@@ -276,6 +287,7 @@ class _MobileTableState extends State<MobileTable> {
   TableRow _buildRow(
     BuildContext context,
     List<MarkdownTableCellViewModel> row,
+    int rowIndex,
   ) {
     // 同一行各格底色相同时画在整行上：底色画在单元格自己的内容盒上，
     // 高度只到文字，同一行里别的格子换行把行高撑高后，没换行的格子
@@ -284,21 +296,141 @@ class _MobileTableState extends State<MobileTable> {
     return TableRow(
       decoration: rowDecoration,
       children: <Widget>[
-        for (final MarkdownTableCellViewModel cell in row)
+        for (var c = 0; c < row.length; c++)
           DecoratedBox(
             decoration: rowDecoration != null
                 ? const BoxDecoration()
-                : cell.decoration ?? const BoxDecoration(),
+                : row[c].decoration ?? const BoxDecoration(),
             child: Padding(
-              padding: cell.padding,
-              child: Text.rich(
-                _cellSpan(context, cell),
-                textAlign: cell.textAlign,
-              ),
+              padding: row[c].padding,
+              child: _buildCell(context, row[c], rowIndex, c),
             ),
           ),
       ],
     );
+  }
+
+  /// 单元格本体：只读时是一段 [Text.rich]；给了 editor 时点一下进编辑弹层。
+  ///
+  /// 手势只加在格子内，长按选词/复制仍然由外层 [SelectionArea] 处理：
+  /// 点按与长按是两个识别器，互不抢占。
+  Widget _buildCell(
+    BuildContext context,
+    MarkdownTableCellViewModel cell,
+    int rowIndex,
+    int columnIndex,
+  ) {
+    final Widget text = Text.rich(
+      _cellSpan(context, cell),
+      textAlign: cell.textAlign,
+    );
+    if (widget.editor == null) {
+      return text;
+    }
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => _openCellEditor(rowIndex, columnIndex),
+      child: text,
+    );
+  }
+
+  /// 点单元格：弹出「编辑单元格」弹层，并在里面提供增删行列。
+  ///
+  /// 表格在文档里是只读节点，所有改动都走 [TableEditing] 生成新节点 +
+  /// `ReplaceNodeRequest` 整块替换，所以每次操作只占一步撤销。
+  Future<void> _openCellEditor(int rowIndex, int columnIndex) async {
+    final Editor? editor = widget.editor;
+    if (editor == null) {
+      return;
+    }
+    final TableBlockNode? table = _tableNode(editor);
+    if (table == null ||
+        rowIndex >= table.rowCount ||
+        columnIndex >= table.columnCount) {
+      return;
+    }
+    final String initialText =
+        table.getCell(rowIndex: rowIndex, columnIndex: columnIndex)
+            .text
+            .toPlainText();
+    final _TableCellResult? result = await showXiaojiSheet<_TableCellResult>(
+      context: context,
+      builder: (BuildContext sheetContext) => _TableCellSheet(
+        initialText: initialText,
+        rowIndex: rowIndex,
+        columnIndex: columnIndex,
+        rowCount: table.rowCount,
+        columnCount: table.columnCount,
+      ),
+    );
+    if (result == null || !mounted) {
+      return;
+    }
+    // 弹层期间文档可能被撤销或历史版本整体替换：按 id 重新取一次，
+    // 拿旧节点做替换会把中间那次修改覆盖掉。
+    final DocumentNode? node =
+        editor.document.getNodeById(widget.viewModel.nodeId);
+    if (node is! TableBlockNode) {
+      return;
+    }
+
+    if (result.action == _TableCellAction.deleteTable) {
+      final ParagraphNode replacement = ParagraphNode(
+        id: Editor.createNodeId(),
+        text: AttributedText(''),
+      );
+      editor.execute(<EditRequest>[
+        ReplaceNodeRequest(existingNodeId: node.id, newNode: replacement),
+        // 表格换段落后光标必须落到新段落上：原选区指向已不存在的节点，
+        // 后续输入会直接把文档写坏（内核实测）。
+        ChangeSelectionRequest(
+          DocumentSelection.collapsed(
+            position: DocumentPosition(
+              nodeId: replacement.id,
+              nodePosition: const TextNodePosition(offset: 0),
+            ),
+          ),
+          SelectionChangeType.insertContent,
+          SelectionReason.userInteraction,
+        ),
+      ]);
+      return;
+    }
+
+    // 先落文字，再做结构变更：用户改了内容又顺手插一行时，改动不该丢。
+    TableBlockNode updated = TableEditing.withCellText(
+      node,
+      row: rowIndex,
+      column: columnIndex,
+      text: result.text,
+    );
+    updated = switch (result.action) {
+      _TableCellAction.save => updated,
+      _TableCellAction.insertRowAbove => TableEditing.insertRow(updated, rowIndex),
+      _TableCellAction.insertRowBelow =>
+        TableEditing.insertRow(updated, rowIndex + 1),
+      _TableCellAction.deleteRow => TableEditing.deleteRow(updated, rowIndex),
+      _TableCellAction.insertColumnLeft =>
+        TableEditing.insertColumn(updated, columnIndex),
+      _TableCellAction.insertColumnRight =>
+        TableEditing.insertColumn(updated, columnIndex + 1),
+      _TableCellAction.deleteColumn =>
+        TableEditing.deleteColumn(updated, columnIndex),
+      _TableCellAction.deleteTable => updated,
+    };
+    if (identical(updated, node)) {
+      return;
+    }
+    editor.execute(<EditRequest>[
+      ReplaceNodeRequest(existingNodeId: node.id, newNode: updated),
+    ]);
+  }
+
+  /// 按 id 取当前的表格节点；文档已被替换时返回 null。
+  TableBlockNode? _tableNode(Editor editor) {
+    final DocumentNode? node =
+        editor.document.getNodeById(widget.viewModel.nodeId);
+    return node is TableBlockNode ? node : null;
   }
 
   BoxDecoration? _uniformDecoration(List<MarkdownTableCellViewModel> row) {
@@ -340,6 +472,199 @@ class _MobileTableState extends State<MobileTable> {
       widget.viewModel.inlineWidgetBuilders,
     );
     return span is TextSpan ? span : TextSpan(children: <InlineSpan>[span]);
+  }
+}
+
+/// 单元格编辑弹层里能做的事。
+enum _TableCellAction {
+  save,
+  insertRowAbove,
+  insertRowBelow,
+  deleteRow,
+  insertColumnLeft,
+  insertColumnRight,
+  deleteColumn,
+  deleteTable,
+}
+
+/// 弹层返回值：动作 + 输入框里的文字。
+///
+/// 结构操作也带上文字：用户改了内容又顺手插一行时，改的文字不该被丢掉。
+class _TableCellResult {
+  const _TableCellResult(this.action, this.text);
+
+  final _TableCellAction action;
+  final String text;
+}
+
+/// 单元格编辑弹层：改文字 + 增删行列 + 删除整张表。
+///
+/// 手机上不做「点进去就地输入」：表格是只读网格，就地编辑要自己接管
+/// 焦点、输入法、换行与重新布局，任何一处没对齐都会出现「字飘到格子外」。
+/// 弹层方案稳定，且一次只改一格，撤销粒度也清楚。
+class _TableCellSheet extends StatefulWidget {
+  const _TableCellSheet({
+    required this.initialText,
+    required this.rowIndex,
+    required this.columnIndex,
+    required this.rowCount,
+    required this.columnCount,
+  });
+
+  final String initialText;
+  final int rowIndex;
+  final int columnIndex;
+  final int rowCount;
+  final int columnCount;
+
+  @override
+  State<_TableCellSheet> createState() => _TableCellSheetState();
+}
+
+class _TableCellSheetState extends State<_TableCellSheet> {
+  late final TextEditingController _controller =
+      TextEditingController(text: widget.initialText);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _close(_TableCellAction action) {
+    Navigator.of(context).pop(_TableCellResult(action, _controller.text));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final AppColors colors = AppColors.of(context);
+    final bool canDeleteRow = widget.rowCount > 1;
+    final bool canDeleteColumn = widget.columnCount > 1;
+    return SafeArea(
+      top: false,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: Text(
+                    '第 ${widget.rowIndex + 1} 行 · 第 ${widget.columnIndex + 1} 列',
+                    style: AppText.sheetTitle.copyWith(color: colors.text),
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: const Text('取消'),
+                ),
+              ],
+            ),
+            TextField(
+              controller: _controller,
+              autofocus: true,
+              minLines: 1,
+              maxLines: 5,
+              textInputAction: TextInputAction.newline,
+              style: TextStyle(
+                fontSize: AppFontSize.body,
+                height: 1.5,
+                color: colors.text,
+              ),
+              decoration: InputDecoration(
+                hintText: '单元格内容',
+                filled: true,
+                fillColor: colors.surface2,
+                isDense: true,
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(AppRadius.button),
+                  borderSide: BorderSide.none,
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: <Widget>[
+                _op(
+                  Icons.arrow_upward_rounded,
+                  '上方插入行',
+                  () => _close(_TableCellAction.insertRowAbove),
+                ),
+                _op(
+                  Icons.arrow_downward_rounded,
+                  '下方插入行',
+                  () => _close(_TableCellAction.insertRowBelow),
+                ),
+                _op(
+                  Icons.delete_outline_rounded,
+                  '删除行',
+                  canDeleteRow
+                      ? () => _close(_TableCellAction.deleteRow)
+                      : null,
+                ),
+                _op(
+                  Icons.arrow_back_rounded,
+                  '左侧插入列',
+                  () => _close(_TableCellAction.insertColumnLeft),
+                ),
+                _op(
+                  Icons.arrow_forward_rounded,
+                  '右侧插入列',
+                  () => _close(_TableCellAction.insertColumnRight),
+                ),
+                _op(
+                  Icons.delete_outline_rounded,
+                  '删除列',
+                  canDeleteColumn
+                      ? () => _close(_TableCellAction.deleteColumn)
+                      : null,
+                ),
+              ],
+            ),
+            const SizedBox(height: 20),
+            SizedBox(
+              height: AppSize.button,
+              child: FilledButton(
+                onPressed: () => _close(_TableCellAction.save),
+                child: const Text('保存'),
+              ),
+            ),
+            const SizedBox(height: 4),
+            TextButton(
+              onPressed: () => _close(_TableCellAction.deleteTable),
+              child: Text(
+                '删除表格',
+                style: TextStyle(color: colors.danger),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// 一个小号操作按钮：禁用态（最后一列/最后一行）置灰，而不是隐藏 ——
+  /// 位置固定，用户下次找得到。
+  Widget _op(IconData icon, String label, VoidCallback? onTap) {
+    final AppColors colors = AppColors.of(context);
+    return OutlinedButton.icon(
+      onPressed: onTap,
+      icon: Icon(icon, size: 16),
+      label: Text(label, style: const TextStyle(fontSize: 12)),
+      style: OutlinedButton.styleFrom(
+        minimumSize: const Size(0, 36),
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        visualDensity: VisualDensity.compact,
+        foregroundColor: colors.text,
+        side: BorderSide(color: colors.divider, width: 0.5),
+      ),
+    );
   }
 }
 

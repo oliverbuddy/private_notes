@@ -3644,8 +3644,8 @@ class _NewEditorPageState extends State<NewEditorPage>
           const _LabListItemComponentBuilder(),
           // 表格：列宽均分、铺满正文宽度，长内容在单元格内换行。
           // 不再横向滚动（用户反馈：手机上横滑找列很烦）。
-          // 单元格文本可长按选中、复制。
-          const MobileTableComponentBuilder(),
+          // 单元格文本可长按选中、复制；点一格进编辑弹层（增删行列也在里面）。
+          MobileTableComponentBuilder(editor: _editor),
           ...defaultComponentBuilders,
           const UnknownComponentBuilder(),
         ],
