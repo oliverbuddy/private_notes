@@ -1488,6 +1488,23 @@ void _splitMultilineTasks(MutableDocument document) {
 ///
 /// 已知取舍：行内样式的组合顺序以「粗体 → 斜体 → 删除线 → 行内码 → 高亮」
 /// 输出；有序列表起始编号通过节点 metadata 保留（见 [kOrderedStartMetadata]）。
+/// 序列化时的块「容器归属」，只用来决定块之间要不要补空行。
+///
+/// 列表项与引用行都是「可以被下一行续写」的容器：它们后面直接跟普通正文
+/// 时，任何按 CommonMark 解析的消费方都会把正文算进容器里。
+enum _BlockFlow { none, list, quote, block }
+
+_BlockFlow _flowOf(DocumentNode node) {
+  if (node is ListItemNode || node is TaskNode) {
+    return _BlockFlow.list;
+  }
+  if (node is ParagraphNode &&
+      node.getMetadataValue(NodeMetadata.blockType) == blockquoteAttribution) {
+    return _BlockFlow.quote;
+  }
+  return _BlockFlow.block;
+}
+
 String serializeDocumentToXiaojiMarkdown(Document document) {
   final out = StringBuffer();
   // 每一层列表项的「标记宽度」（如 `1. `=3、`- `=2）。CommonMark 要求
@@ -1501,6 +1518,13 @@ String serializeDocumentToXiaojiMarkdown(Document document) {
   /// 就消失（用户反馈）。这里把空段落累积成空行，只在其后还有内容时
   /// 写出，末尾空段落不写盘。
   var pendingBlanks = 0;
+
+  /// 上一个写出的块属于哪种「容器」。
+  ///
+  /// 列表项 / 引用行后面紧跟普通块时**必须补一个空行**，否则回读会被
+  /// 按 lazy continuation 并进前一块（实测：`- 项` 下面直接写正文，
+  /// 重开笔记后正文变成列表项里的第二行）。
+  _BlockFlow lastFlow = _BlockFlow.none;
 
   String indentForDepth(int depth) {
     var width = 0;
@@ -1529,12 +1553,36 @@ String serializeDocumentToXiaojiMarkdown(Document document) {
       }
       continue;
     }
+    final _BlockFlow flow = _flowOf(node);
+    // 容器边界：列表 / 引用与别的块相邻时必须空一行。
+    //  - 列表项、引用行都是「可被下一行续写」的容器，后面直接接普通块会
+    //    被并进容器（实测：`- 项\n正文` 重开后正文变成列表项的第二行）；
+    //  - 列表前面同理：非 1 起始的有序列表、空列表项都不能打断段落，
+    //    紧贴正文时整段列表会被读成正文的一行。
+    if (lastFlow != _BlockFlow.none &&
+        flow != lastFlow &&
+        pendingBlanks < 1 &&
+        (lastFlow == _BlockFlow.list ||
+            lastFlow == _BlockFlow.quote ||
+            flow == _BlockFlow.list)) {
+      pendingBlanks = 1;
+    }
+    // 分隔线与表格前面必须空行：
+    //  - `正文\n---` 会被 CommonMark 和内核都读成 setext 二级标题，
+    //    用户画的分隔线消失、正文变成大标题（实测）；
+    //  - 管道表格不能打断段落，紧跟正文时表头会被并进上一段。
+    if ((node is HorizontalRuleNode || node is TableBlockNode) &&
+        lastFlow != _BlockFlow.none &&
+        pendingBlanks < 1) {
+      pendingBlanks = 1;
+    }
     if (pendingBlanks > 0) {
       for (var i = 0; i < pendingBlanks; i++) {
         write('');
       }
       pendingBlanks = 0;
     }
+    lastFlow = flow;
     if (node is ListItemNode) {
       // 深度回浅：弹出多余层级。
       while (markerWidths.length > node.indent) {

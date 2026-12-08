@@ -324,6 +324,10 @@ void main() {
 
   test('待办后紧跟图片：图片仍是独立 ImageNode', () {
     const String body = '- [ ] read book\n![](assets/n/1.jpg#xiaoji-small)';
+    // 待办项是「可被续行的容器」：后面直接跟图片时，按 CommonMark 解析的
+    // 消费方会把图片并进待办项。写回时补一个空行才是可移植的源码。
+    const String canonical =
+        '- [ ] read book\n\n![](assets/n/1.jpg#xiaoji-small)';
     final doc = deserializeXiaojiMarkdown(body);
     final List<String> types =
         doc.map((DocumentNode n) => n.runtimeType.toString()).toList();
@@ -332,8 +336,12 @@ void main() {
       isTrue,
       reason: '节点类型：$types',
     );
-    // 解析时补的隔断空行不能写回存储（否则每次打开都多一行）。
-    expect(serializeDocumentToXiaojiMarkdown(doc), body);
+    expect(serializeDocumentToXiaojiMarkdown(doc), canonical);
+    // 补的空行必须是稳定输出：再存一次不能继续变长。
+    expect(
+      serializeDocumentToXiaojiMarkdown(deserializeXiaojiMarkdown(canonical)),
+      canonical,
+    );
   });
 
   test('正文段落紧跟图片：图片仍是独立 ImageNode', () {
@@ -494,15 +502,25 @@ void main() {
     expect(serializeDocumentToXiaojiMarkdown(doc), body);
   });
 
-  test('表格：紧跟在段落后面（无空行）仍能识别并原样保存', () {
+  test('表格：紧跟在段落后面（无空行）仍能识别，写回时补空行', () {
     const String body = '前文\n| 名称 | 数量 |\n| --- | --- |\n| 苹果 | 3 |';
+    // 管道表格不能打断段落：紧跟正文时表头会被并进上一段。解析端保持
+    // 宽容（用户粘贴进来的紧凑源码也能识别），写回端补一个空行保证
+    // 导出到别的 Markdown 工具时表格还在。
+    const String canonical =
+        '前文\n\n| 名称 | 数量 |\n| --- | --- |\n| 苹果 | 3 |';
     final doc = deserializeXiaojiMarkdown(body);
     expect(
       doc.any((DocumentNode node) => node is TableBlockNode),
       isTrue,
       reason: '节点类型：${doc.map((DocumentNode n) => n.runtimeType).toList()}',
     );
-    expect(serializeDocumentToXiaojiMarkdown(doc), body);
+    expect(serializeDocumentToXiaojiMarkdown(doc), canonical);
+    expect(
+      serializeDocumentToXiaojiMarkdown(deserializeXiaojiMarkdown(canonical)),
+      canonical,
+      reason: '补的空行必须稳定，不能每次保存都多一行',
+    );
   });
 
   test('表格：单元格内的行内样式往返不丢', () {
@@ -607,6 +625,104 @@ void main() {
       final String out = serializeDocumentToXiaojiMarkdown(doc);
       expect(out, contains('[点这里](https://example.com)'));
       expect(out, contains('https://b.com'));
+      expect(roundTrip(out), out);
+    });
+  });
+
+  group('块边界：相邻块之间该补的空行', () {
+    test('列表项后面的正文不会被并进列表项', () {
+      // 回归：用户在列表项下面按回车退出列表再写正文，文档里是两个相邻
+      // 节点（列表项 + 段落）。若写回时不留空行，`- 项\n正文` 会被任何
+      // CommonMark 解析器当成列表项的续行——笔记重开后正文变成列表里的
+      // 第二条，列表结构也被改写。
+      final MutableDocument doc = MutableDocument(nodes: <DocumentNode>[
+        ListItemNode(
+          id: 'li',
+          itemType: ListItemType.unordered,
+          text: AttributedText('列表项'),
+        ),
+        ParagraphNode(id: 'p', text: AttributedText('这是正文')),
+      ]);
+
+      final String out = serializeDocumentToXiaojiMarkdown(doc);
+      expect(out, '- 列表项\n\n这是正文');
+
+      final MutableDocument again = deserializeXiaojiMarkdown(out);
+      expect(again.whereType<ListItemNode>().length, 1);
+      final List<String> texts = again
+          .whereType<ParagraphNode>()
+          .map((ParagraphNode n) => n.text.toPlainText())
+          .where((String t) => t.isNotEmpty)
+          .toList();
+      expect(texts, contains('这是正文'), reason: '正文必须仍是独立段落');
+      expect(
+        serializeDocumentToXiaojiMarkdown(again),
+        out,
+        reason: '补出来的空行必须是稳定输出',
+      );
+    });
+
+    test('正文后面的分隔线不会被读成二级标题', () {
+      // 回归：`正文\n---` 是 setext 二级标题语法，用户画的分隔线会消失、
+      // 正文变成大标题。
+      const String body = '这是正文\n\n---';
+      final MutableDocument doc = deserializeXiaojiMarkdown(body);
+      final String out = serializeDocumentToXiaojiMarkdown(doc);
+      expect(out, contains('\n---'), reason: '分隔线必须写回');
+
+      final MutableDocument again = deserializeXiaojiMarkdown(out);
+      expect(again.whereType<HorizontalRuleNode>().length, 1);
+      final ParagraphNode text =
+          again.whereType<ParagraphNode>().firstWhere(
+                (ParagraphNode n) => n.text.toPlainText() == '这是正文',
+              );
+      expect(
+        text.getMetadataValue(NodeMetadata.blockType),
+        paragraphAttribution,
+        reason: '正文不能被 setext 规则改成标题',
+      );
+    });
+
+    test('同一段列表内部不插空行', () {
+      const String body = '- 一\n- 二\n- 三';
+      expect(roundTrip(body), body);
+    });
+
+    test('非 1 起始的有序列表紧跟正文时也要空行', () {
+      // CommonMark 只允许「1.」开头的有序列表打断段落：`正文\n3. 第三步`
+      // 在别的解析器里会变成正文的一行，编号和列表结构一起丢。
+      final MutableDocument doc = MutableDocument(nodes: <DocumentNode>[
+        ParagraphNode(id: 'p', text: AttributedText('准备工作：')),
+        ListItemNode(
+          id: 'o1',
+          itemType: ListItemType.ordered,
+          text: AttributedText('第三步'),
+          metadata: <String, dynamic>{kOrderedStartMetadata: 3},
+        ),
+        ListItemNode(
+          id: 'o2',
+          itemType: ListItemType.ordered,
+          text: AttributedText('第四步'),
+        ),
+      ]);
+
+      final String out = serializeDocumentToXiaojiMarkdown(doc);
+      expect(out, '准备工作：\n\n3. 第三步\n4. 第四步');
+
+      // 回读后仍然是「正文 + 两行有序列表」，编号从 3 开始。
+      final MutableDocument again = deserializeXiaojiMarkdown(out);
+      final List<ListItemNode> items =
+          again.whereType<ListItemNode>().toList();
+      expect(items.length, 2);
+      expect(items.first.text.toPlainText(), '第三步');
+      expect(serializeDocumentToXiaojiMarkdown(again), out);
+    });
+
+    test('引用后面的正文不会被并进引用', () {
+      const String body = '> 引用一行\n正文';
+      final MutableDocument doc = deserializeXiaojiMarkdown(body);
+      final String out = serializeDocumentToXiaojiMarkdown(doc);
+      expect(out, '> 引用一行\n\n正文');
       expect(roundTrip(out), out);
     });
   });
