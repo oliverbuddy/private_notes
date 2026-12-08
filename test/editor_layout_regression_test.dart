@@ -2142,4 +2142,71 @@ void main() {
       expect(appBar.actions, isNull, reason: '右上角不放分享/外跳入口');
     });
   });
+
+  group('更多菜单：字数与源码', () {
+    testWidgets('菜单顶部显示字数，可查看并复制 Markdown 源码', (
+      WidgetTester tester,
+    ) async {
+      final List<MethodCall> calls = <MethodCall>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (MethodCall call) async {
+          calls.add(call);
+          return null;
+        },
+      );
+      addTearDown(() {
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        );
+      });
+
+      final NoteRepository repository =
+          await _createRepository(tester, 'xiaoji_source_');
+      await tester.pumpWidget(
+        _buildEditor(
+          repository,
+          _note('source-note', '# 标题\n\n正文内容'),
+          autoFocus: false,
+        ),
+      );
+      await _pumpFrames(tester, frames: 12);
+
+      await tester.tap(find.byIcon(Icons.more_horiz_rounded));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('6 字 · 2 行'),
+        findsOneWidget,
+        reason: '标题 2 字 + 正文 4 字；两行有内容',
+      );
+
+      await tester.tap(find.text('查看 Markdown'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Markdown 源码'), findsOneWidget);
+      final SelectableText source =
+          tester.widget<SelectableText>(find.byType(SelectableText));
+      expect(source.data, contains('# 标题'));
+      expect(source.data, contains('正文内容'));
+
+      await tester.tap(find.text('复制'));
+      await tester.pump();
+      final MethodCall clipboard = calls.firstWhere(
+        (MethodCall call) => call.method == 'Clipboard.setData',
+      );
+      expect(
+        (clipboard.arguments as Map<Object?, Object?>)['text'],
+        contains('# 标题'),
+      );
+
+      await tester.tap(find.text('关闭'));
+      await tester.pumpAndSettle();
+      expect(find.text('Markdown 源码'), findsNothing);
+
+      // 等提示条收掉，避免定时器泄漏。
+      await tester.pump(const Duration(seconds: 3));
+    });
+  });
 }

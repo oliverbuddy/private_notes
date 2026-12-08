@@ -48,6 +48,7 @@ void main() {
         'shareImage',
         'shareMarkdown',
         'copy',
+        'source',
         'history',
         'lock',
         'delete',

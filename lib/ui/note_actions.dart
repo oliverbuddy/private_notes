@@ -50,6 +50,13 @@ List<SheetAction<String>> buildNoteActions(
         label: '复制文本',
         icon: Icons.content_copy_outlined,
       ),
+      // 只看不改：给用户一个「我的数据到底长什么样」的出口（Typora 的
+      // 源码模式），也方便整篇复制到别处。
+      const SheetAction<String>(
+        value: 'source',
+        label: '查看 Markdown',
+        icon: Icons.code_rounded,
+      ),
       const SheetAction<String>(
         value: 'history',
         label: '历史版本',

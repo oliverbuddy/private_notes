@@ -27,6 +27,7 @@ import '../../ui/content_frame.dart';
 import '../../ui/quote_block.dart';
 import '../../ui/show_sheet.dart';
 import '../../ui/snack.dart';
+import '../../util/text_stats.dart';
 import '../../ui/table_columns.dart';
 import '../../ui/tag_chip.dart';
 import '../../util/attachment_limits.dart';
@@ -1875,11 +1876,17 @@ class _NewEditorPageState extends State<NewEditorPage>
   }
 
   Future<void> _showEditorMenu() async {
+    // 菜单顶部顺带报一次字数：详情页没有状态栏，长文写作时用户需要一个
+    // 「这篇多长了」的入口，放在这里不占正文空间。
+    final String plain = _documentPlainText();
+    final int words = countWords(plain);
+    final String statsTitle =
+        words == 0 ? '' : '${formatWordCount(words)} · ${countLines(plain)} 行';
     // 与主页长按共用同一个动作菜单组件和同一份动作定义：标题、行高、
     // 图标、顺序、分隔线全部一致，不再各页面手写一套。
     final String? action = await showXiaojiActionSheet<String>(
       context: context,
-      title: '',
+      title: statsTitle,
       actions: buildNoteActions(_currentNote, detail: true),
     );
     if (action == null || !mounted) {
@@ -1891,6 +1898,9 @@ class _NewEditorPageState extends State<NewEditorPage>
         break;
       case 'copy':
         await _copyBody();
+        break;
+      case 'source':
+        await _showMarkdownSource();
         break;
       case 'shareImage':
         await _shareAsImage();
@@ -2097,6 +2107,41 @@ class _NewEditorPageState extends State<NewEditorPage>
     if (mounted) {
       showSnack(context, message: '已复制到剪贴板');
     }
+  }
+
+  /// 正文的纯文本（不含 markdown 记号），用于字数统计。
+  ///
+  /// 直接数序列化结果会把 `#`、`**`、表格竖线也算进字数，长文能差出几百；
+  /// 这里只取文本节点与表格单元格的文字。
+  String _documentPlainText() {
+    final StringBuffer buffer = StringBuffer();
+    for (var i = 0; i < _document.nodeCount; i++) {
+      final DocumentNode? node = _document.getNodeAt(i);
+      if (node is TextNode) {
+        buffer.writeln(node.text.toPlainText());
+      } else if (node is TableBlockNode) {
+        for (var r = 0; r < node.rowCount; r++) {
+          for (var c = 0; c < node.columnCount; c++) {
+            buffer.writeln(
+              node.getCell(rowIndex: r, columnIndex: c).text.toPlainText(),
+            );
+          }
+        }
+      }
+    }
+    return buffer.toString();
+  }
+
+  /// 查看正文的 Markdown 源码（Typora 的源码模式）。
+  ///
+  /// 只读：让用户确认自己的数据到底长什么样，也方便整篇复制出去。
+  Future<void> _showMarkdownSource() async {
+    final String markdown = serializeDocumentToXiaojiMarkdown(_document);
+    await showXiaojiSheet<void>(
+      context: context,
+      builder: (BuildContext sheetContext) =>
+          _MarkdownSourceSheet(markdown: markdown),
+    );
   }
 
   /// 把正文作为 `.md` 文件交给系统分享面板。
@@ -5249,6 +5294,87 @@ class _VersionHistorySheet extends StatelessWidget {
                     ),
                   );
                 },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Markdown 源码弹层：只读、等宽、可复制。
+///
+/// 不做编辑：源码就是存储格式，直接改会绕过编辑器的结构校验（表格列数、
+/// 附件路径这类东西写坏了页面会崩）。要看、要复制都行，改请回正文。
+class _MarkdownSourceSheet extends StatelessWidget {
+  const _MarkdownSourceSheet({required this.markdown});
+
+  final String markdown;
+
+  Future<void> _copy(BuildContext context) async {
+    await Clipboard.setData(ClipboardData(text: markdown));
+    if (context.mounted) {
+      showSnack(context, message: '已复制 Markdown 源码');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final AppColors colors = AppColors.of(context);
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: Text(
+                    'Markdown 源码',
+                    style: AppText.sheetTitle.copyWith(color: colors.text),
+                  ),
+                ),
+                TextButton(
+                  onPressed: markdown.isEmpty ? null : () => _copy(context),
+                  child: const Text('复制'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            ConstrainedBox(
+              // 最多占半屏：再长就滚动，关闭按钮永远留在原地。
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(context).height * 0.5,
+              ),
+              child: Container(
+                decoration: BoxDecoration(
+                  color: colors.surface2,
+                  borderRadius: BorderRadius.circular(AppRadius.block),
+                ),
+                padding: const EdgeInsets.all(12),
+                child: SingleChildScrollView(
+                  child: SelectableText(
+                    markdown.isEmpty ? '（空笔记）' : markdown,
+                    style: TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: AppFontSize.meta,
+                      height: 1.6,
+                      color: colors.text,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              height: AppSize.button,
+              child: FilledButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text('关闭'),
               ),
             ),
           ],
