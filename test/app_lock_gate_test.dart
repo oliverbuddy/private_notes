@@ -301,4 +301,38 @@ void main() {
       expect(SecurityService.isAuthenticating, isFalse);
     });
   });
+
+  group('PIN 退避', () {
+    testWidgets('退避窗口内显示倒计时，解锁按钮禁用', (WidgetTester tester) async {
+      final repository = await openRepository(tester, autoLockSeconds: 0);
+      mockSecurityChannel(tester, deviceSecure: false);
+      await tester.runAsync(() async {
+        await repository.updateSettings(
+          repository.settings.copyWith(
+            pinHash: 'aGFzaA==',
+            pinSalt: 'c2FsdA==',
+            pinFailedAttempts: 5,
+            pinLockedUntil: DateTime.now()
+                .add(const Duration(seconds: 30))
+                .toIso8601String(),
+          ),
+        );
+      });
+      await pumpGate(tester, repository);
+
+      // 设备没有系统锁屏：点「解锁」进入内联 PIN 键盘。
+      await tester.tap(find.text('解锁'));
+      await tester.pump();
+
+      expect(
+        find.textContaining('PIN 错误次数过多'),
+        findsOneWidget,
+        reason: '退避中要把原因和剩余时间说清楚',
+      );
+      final FilledButton button = tester.widget<FilledButton>(
+        find.widgetWithText(FilledButton, '解锁'),
+      );
+      expect(button.onPressed, isNull, reason: '退避期间不该还能点');
+    });
+  });
 }

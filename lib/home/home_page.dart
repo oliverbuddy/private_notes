@@ -339,7 +339,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       // 锁定笔记：每次打开都要验证身份，解密后的正文只留在当前页面内存。
       final bool ok = await verifyIdentity(
         context,
-        settings: _repo.settings,
+        repository: _repo,
         reason: '解锁这条笔记',
       );
       if (!ok || !mounted) {
@@ -518,7 +518,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   Future<void> _unlockNote(Note note) async {
     final bool ok = await verifyIdentity(
       context,
-      settings: _repo.settings,
+      repository: _repo,
       reason: '取消锁定这条笔记',
     );
     if (!ok || !mounted) {
@@ -687,7 +687,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (note.locked) {
       final bool ok = await verifyIdentity(
         context,
-        settings: _repo.settings,
+        repository: _repo,
         reason: '删除这条锁定笔记',
       );
       if (!ok || !mounted) {

@@ -36,6 +36,14 @@ String _widgetText(Widget widget) {
     final Widget? child = widget.child;
     return child == null ? '' : _widgetText(child);
   }
+  // 代码块卡片内部是 Column（语言标签 + 代码正文），要能取到两者的文字。
+  if (widget is Column) {
+    return widget.children.map(_widgetText).join();
+  }
+  if (widget is Padding) {
+    final Widget? child = widget.child;
+    return child == null ? '' : _widgetText(child);
+  }
   return '';
 }
 
@@ -227,6 +235,51 @@ void main() {
 
     test('普通文本中的竖线不误伤', () {
       expect(excerptSource('a | b'), 'a | b');
+    });
+  });
+
+  group('代码块语言标签', () {
+    test('常见别名归一化成正式名称', () {
+      expect(codeLanguageLabel('dart'), 'Dart');
+      expect(codeLanguageLabel('JS'), 'JavaScript');
+      expect(codeLanguageLabel('  py '), 'Python');
+      expect(codeLanguageLabel('c++'), 'C++');
+      expect(codeLanguageLabel('yml'), 'YAML');
+      // 未知语言原样显示：不能把 c++ / objective-c 这类写法改成首字母大写。
+      expect(codeLanguageLabel('objective-c'), 'objective-c');
+      expect(codeLanguageLabel(''), '');
+    });
+
+    testWidgets('摘要里的代码块显示语言标签', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          home: const Scaffold(
+            body: MarkdownBlockView(
+              text: '```ts\nconst a = 1;\n```',
+              baseSize: 15,
+            ),
+          ),
+        ),
+      );
+      expect(find.text('TypeScript'), findsOneWidget);
+      expect(find.textContaining('const a = 1;'), findsOneWidget);
+    });
+
+    testWidgets('没写语言的代码块不画空标签', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          home: const Scaffold(
+            body: MarkdownBlockView(
+              text: '```\nplain\n```',
+              baseSize: 15,
+            ),
+          ),
+        ),
+      );
+      expect(find.text('plain'), findsOneWidget);
+      expect(find.byType(CodeLanguageBadge), findsNothing);
     });
   });
 }

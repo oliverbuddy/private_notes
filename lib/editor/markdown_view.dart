@@ -115,6 +115,9 @@ List<InlineSpan> markdownSpans(
   var fenceLength = 0;
   final RegExp fenceLine = RegExp(r'^([`~]{3,})([^`~]*)$');
   List<String>? codeLines;
+  // 围栏后面的语言标记（```dart 里的 dart）：详情页与摘要都要显示成
+  // 语言标签，所以跟着代码行一起带进卡片。
+  var fenceLanguage = '';
   // 待办序号计数器：回调按「块内第几个待办」定位要翻转的行。
   var todoCounter = 0;
   final lines = markdown.split('\n');
@@ -136,10 +139,18 @@ List<InlineSpan> markdownSpans(
       if (opening) {
         fenceChar = fence.group(1)![0];
         fenceLength = fence.group(1)!.length;
+        fenceLanguage = fence.group(2)!.trim();
         codeLines = <String>[];
       } else {
         if (codeLines != null) {
-          _appendCodeBlock(spans, codeLines, base, colors, codeBlockWidth);
+          _appendCodeBlock(
+            spans,
+            codeLines,
+            base,
+            colors,
+            codeBlockWidth,
+            language: fenceLanguage,
+          );
         }
         codeLines = null;
         fenceChar = null;
@@ -299,7 +310,14 @@ List<InlineSpan> markdownSpans(
 
   // 文档末尾没有闭合围栏时，把已收集的代码行也渲染出来，避免内容消失。
   if (codeLines != null) {
-    _appendCodeBlock(spans, codeLines, base, colors, codeBlockWidth);
+    _appendCodeBlock(
+      spans,
+      codeLines,
+      base,
+      colors,
+      codeBlockWidth,
+      language: fenceLanguage,
+    );
   }
 
   if (_spansCache.length >= _spansCacheLimit) {
@@ -325,6 +343,9 @@ abstract final class CodeBlockCardStyle {
 
   /// 卡片与上下相邻块的间距。
   static const double outerGap = 6;
+
+  /// 语言标签与代码正文之间的间距。
+  static const double languageGap = 6;
 
   /// 字号相对正文的缩放（正文 16 → 14.4）。
   static const double fontSizeFactor = 0.9;
@@ -357,8 +378,9 @@ void _appendCodeBlock(
   List<String> lines,
   TextStyle base,
   AppColors colors,
-  double? width,
-) {
+  double? width, {
+  String language = '',
+}) {
   final TextStyle codeStyle = _codeBase(base, colors);
   if (width == null || width <= 0) {
     for (var i = 0; i < lines.length; i++) {
@@ -374,6 +396,7 @@ void _appendCodeBlock(
     ));
     return;
   }
+  final String label = codeLanguageLabel(language);
   spans.add(WidgetSpan(
     alignment: PlaceholderAlignment.middle,
     child: Container(
@@ -390,9 +413,114 @@ void _appendCodeBlock(
         color: colors.surface2,
         borderRadius: BorderRadius.circular(AppRadius.block),
       ),
-      child: Text(lines.join('\n'), style: codeStyle),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          // 语言标签：详情页卡片左上角也有同一个标签，两处视觉一致。
+          if (label.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(
+                bottom: CodeBlockCardStyle.languageGap,
+              ),
+              child: CodeLanguageBadge(label: label),
+            ),
+          Text(lines.join('\n'), style: codeStyle),
+        ],
+      ),
     ),
   ));
+}
+
+/// 代码围栏语言标记的展示名。
+///
+/// 源码里常写 `js` / `py` / `sh` 这类简写，直接摊在卡片上像乱码；常见别名
+/// 统一成正式名称。未知语言原样返回 —— 不做首字母大写，否则会毁掉
+/// `c++`、`objective-c`、`c#` 这类写法。空标记返回空串（不画标签）。
+String codeLanguageLabel(String raw) {
+  final String key = raw.trim().toLowerCase();
+  if (key.isEmpty) {
+    return '';
+  }
+  const Map<String, String> aliases = <String, String>{
+    'js': 'JavaScript',
+    'javascript': 'JavaScript',
+    'jsx': 'JavaScript',
+    'ts': 'TypeScript',
+    'typescript': 'TypeScript',
+    'tsx': 'TypeScript',
+    'py': 'Python',
+    'python': 'Python',
+    'sh': 'Shell',
+    'bash': 'Shell',
+    'shell': 'Shell',
+    'zsh': 'Shell',
+    'md': 'Markdown',
+    'markdown': 'Markdown',
+    'yml': 'YAML',
+    'yaml': 'YAML',
+    'json': 'JSON',
+    'html': 'HTML',
+    'xml': 'XML',
+    'css': 'CSS',
+    'scss': 'SCSS',
+    'sql': 'SQL',
+    'dart': 'Dart',
+    'go': 'Go',
+    'golang': 'Go',
+    'rs': 'Rust',
+    'rust': 'Rust',
+    'java': 'Java',
+    'kt': 'Kotlin',
+    'kotlin': 'Kotlin',
+    'swift': 'Swift',
+    'c': 'C',
+    'cpp': 'C++',
+    'c++': 'C++',
+    'cs': 'C#',
+    'c#': 'C#',
+    'csharp': 'C#',
+    'rb': 'Ruby',
+    'ruby': 'Ruby',
+    'php': 'PHP',
+    'txt': '纯文本',
+    'text': '纯文本',
+    'plaintext': '纯文本',
+    'diff': 'Diff',
+    'patch': 'Diff',
+  };
+  return aliases[key] ?? raw.trim();
+}
+
+/// 代码块左上角的语言标签（详情页与摘要共用）。
+class CodeLanguageBadge extends StatelessWidget {
+  const CodeLanguageBadge({super.key, required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppColors colors = AppColors.of(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+      decoration: BoxDecoration(
+        // 卡片本身是 surface2，标签用页面底色才「浮」得出来；光靠描边在
+        // 深色模式下几乎看不见。
+        color: colors.page,
+        borderRadius: BorderRadius.circular(AppRadius.chip),
+        border: Border.all(color: colors.chipBorder, width: 0.5),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 10,
+          height: 1.25,
+          letterSpacing: 0.2,
+          color: colors.tertiary,
+        ),
+      ),
+    );
+  }
 }
 
 final RegExp _inlinePattern = RegExp(

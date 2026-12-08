@@ -186,6 +186,9 @@ class _NewEditorPageState extends State<NewEditorPage>
   /// 单独用 ValueNotifier：每敲一个字都要判断，但不该重建整页。
   final ValueNotifier<bool> _documentEmpty = ValueNotifier<bool>(true);
 
+  /// 长文阅读进度（0–1）。滚动时逐帧更新，只重建顶栏下沿那条细线。
+  final ValueNotifier<double> _readProgress = ValueNotifier<double>(0);
+
   /// 文档大纲（只取标题）。签名用于判断是否需要 setState：
   /// 逐字输入时标题没变就不重建页面。
   List<_OutlineEntry> _outline = const <_OutlineEntry>[];
@@ -591,6 +594,7 @@ class _NewEditorPageState extends State<NewEditorPage>
     _canUndo.dispose();
     _canRedo.dispose();
     _documentEmpty.dispose();
+    _readProgress.dispose();
     _editorFocus.removeListener(_onEditorFocusChanged);
     _editorFocus.dispose();
     _editorScroll.dispose();
@@ -1977,7 +1981,7 @@ class _NewEditorPageState extends State<NewEditorPage>
     if (_currentNote.locked) {
       final bool ok = await verifyIdentity(
         context,
-        settings: widget.repository.settings,
+        repository: widget.repository,
         reason: '取消锁定这条笔记',
       );
       if (!ok || !mounted) {
@@ -3012,6 +3016,8 @@ class _NewEditorPageState extends State<NewEditorPage>
                   _buildTagFooter(colors, contentWidth),
               ],
             ),
+            // 阅读进度线：压在顶栏分隔线上，不占高度、不接手势。
+            _buildReadProgress(colors),
             // 子菜单：铺在工具条下方（原键盘区域），工具条位置不动。
             if (_panelExpanded) _buildPanelSheet(colors, imeInset),
             // 工具条浮层：贴键盘上沿；空白处 Listener 吞事件，防止穿透
@@ -3022,6 +3028,41 @@ class _NewEditorPageState extends State<NewEditorPage>
             // 大文件导入进度：顶部居中，只在导入进行中存在。
             _buildImportProgress(),
           ],
+        ),
+      ),
+    );
+  }
+
+  /// 顶栏下沿的阅读进度线。
+  ///
+  /// 压在顶栏那条分隔线上（同一位置），不占布局高度、不拦截手势；正文
+  /// 没滚动时（progress = 0）整条透明，短笔记完全看不到这条线。
+  Widget _buildReadProgress(AppColors colors) {
+    return Positioned(
+      left: 0,
+      right: 0,
+      top: AppSize.navBar,
+      child: IgnorePointer(
+        child: ValueListenableBuilder<double>(
+          valueListenable: _readProgress,
+          builder: (BuildContext context, double progress, _) {
+            return AnimatedOpacity(
+              // 滚动过才出现：一打开就显示一条满宽进度线会像加载条。
+              opacity: progress > 0.001 ? 1 : 0,
+              duration: const Duration(milliseconds: 160),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: FractionallySizedBox(
+                  key: const ValueKey<String>('read-progress'),
+                  widthFactor: progress,
+                  child: Container(
+                    height: 1.5,
+                    color: colors.accent.withValues(alpha: 0.5),
+                  ),
+                ),
+              ),
+            );
+          },
         ),
       ),
     );
@@ -3499,6 +3540,11 @@ class _NewEditorPageState extends State<NewEditorPage>
       // 只用来区分「手指拖动」和「内核自动滚动」：dragDetails 只有真实
       // 拖动才会带上，ballistic / animateTo 都没有。
       onNotification: (ScrollNotification notification) {
+        // 阅读进度：长文滚动时把进度压在顶栏分隔线上（见 [_buildReadProgress]）。
+        final ScrollMetrics metrics = notification.metrics;
+        final double max = metrics.maxScrollExtent;
+        _readProgress.value =
+            max <= 0 ? 0 : (metrics.pixels / max).clamp(0.0, 1.0);
         if (notification is ScrollStartNotification) {
           _userDraggingScroll = notification.dragDetails != null;
           if (_userDraggingScroll && _imeCollapsing) {
@@ -3574,7 +3620,10 @@ class _NewEditorPageState extends State<NewEditorPage>
           const _LabHorizontalRuleComponentBuilder(),
           // 代码块：官方 ParagraphComponent 外面包一层不接手势的视觉外壳
           // （见 _LabCodeBlockComponentBuilder），光标/长按走内核原生路径。
-          _LabCodeBlockComponentBuilder(editor: _editor),
+          _LabCodeBlockComponentBuilder(
+            editor: _editor,
+            capturing: _shareTableFit,
+          ),
           // 引用块：自建组件（官方实现点不进去且内边距写死 16/16）。
           _LabBlockquoteComponentBuilder(
             editor: _editor,
@@ -4392,9 +4441,16 @@ class _LabImageViewModel extends SingleColumnLayoutComponentViewModel {
 /// 整块代码块点不动、长按也选不了词（实测）。`CustomPaint` 默认不命中，
 /// 点击照常落到内核，光标/拖选/长按全部保持官方行为。
 class _LabCodeBlockComponentBuilder implements ComponentBuilder {
-  const _LabCodeBlockComponentBuilder({required this.editor});
+  const _LabCodeBlockComponentBuilder({
+    required this.editor,
+    this.capturing = false,
+  });
 
   final Editor editor;
+
+  /// 正在渲染「分享长图」的取景帧：此时不画复制按钮，否则导出的图片里
+  /// 会带一个点不动的图标。
+  final bool capturing;
 
   /// ViewModel 直接复用官方构建器（含 indent / textStyleBuilder / 选区）。
   static const ParagraphComponentBuilder _delegate =
@@ -4427,7 +4483,13 @@ class _LabCodeBlockComponentBuilder implements ComponentBuilder {
     if (!_isCodeBlock(node)) {
       return null;
     }
+    final ParagraphNode paragraph = node as ParagraphNode;
     return _CodeBlockCard(
+      language: (paragraph.getMetadataValue(kCodeLanguageMetadata)
+                  as String?) ??
+          '',
+      code: paragraph.text.toPlainText(),
+      capturing: capturing,
       child: ParagraphComponent(
         key: componentContext.componentKey,
         viewModel: componentViewModel,
@@ -4445,12 +4507,29 @@ class _LabCodeBlockComponentBuilder implements ComponentBuilder {
 ///
 /// 只画背景、不接手势（见 [_LabCodeBlockComponentBuilder] 的注释）。
 class _CodeBlockCard extends StatelessWidget {
-  const _CodeBlockCard({required this.child});
+  const _CodeBlockCard({
+    required this.child,
+    required this.code,
+    required this.language,
+    required this.capturing,
+  });
 
   final Widget child;
 
+  /// 代码正文（复制按钮用），不含围栏。
+  final String code;
+
+  /// 围栏语言标记（```dart 里的 `dart`），空串表示没写。
+  final String language;
+
+  /// 分享长图的取景帧（见 [_LabCodeBlockComponentBuilder.capturing]）。
+  final bool capturing;
+
   @override
   Widget build(BuildContext context) {
+    final AppColors colors = AppColors.of(context);
+    final String label = codeLanguageLabel(language);
+    final bool showCopy = !capturing && code.isNotEmpty;
     return Stack(
       children: <Widget>[
         // 背景层用 IgnorePointer 包住：CustomPaint/DecoratedBox 都可能命中
@@ -4460,7 +4539,7 @@ class _CodeBlockCard extends StatelessWidget {
           child: IgnorePointer(
             child: CustomPaint(
               painter: _CodeBlockCardPainter(
-                color: AppColors.of(context).surface2,
+                color: colors.surface2,
               ),
             ),
           ),
@@ -4471,9 +4550,61 @@ class _CodeBlockCard extends StatelessWidget {
             horizontal: CodeBlockCardStyle.paddingHorizontal,
             vertical: CodeBlockCardStyle.paddingVertical,
           ),
-          child: child,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              // 语言标签 / 复制按钮：Typora、语雀的代码块都有这两样，
+              // 没有标签时整行不占高度。
+              if (label.isNotEmpty || showCopy)
+                Padding(
+                  padding: const EdgeInsets.only(
+                    bottom: CodeBlockCardStyle.languageGap,
+                  ),
+                  child: Row(
+                    children: <Widget>[
+                      if (label.isNotEmpty) CodeLanguageBadge(label: label),
+                      // 标签左、复制右：两者都不挤压正文。
+                      const Spacer(),
+                      if (showCopy) _CodeCopyButton(code: code),
+                    ],
+                  ),
+                ),
+              child,
+            ],
+          ),
         ),
       ],
+    );
+  }
+}
+
+/// 代码块右上角的复制按钮：点一下复制整段代码，不进入编辑态。
+class _CodeCopyButton extends StatelessWidget {
+  const _CodeCopyButton({required this.code});
+
+  final String code;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      // 22 的图标 + 四周留白：手机上单指仍能点中，又不至于压住代码。
+      width: 26,
+      height: 22,
+      child: InkResponse(
+        onTap: () async {
+          await Clipboard.setData(ClipboardData(text: code));
+          if (context.mounted) {
+            showSnack(context, message: '已复制代码');
+          }
+        },
+        radius: 16,
+        child: Icon(
+          Icons.content_copy_rounded,
+          size: 14,
+          color: AppColors.of(context).tertiary,
+        ),
+      ),
     );
   }
 }

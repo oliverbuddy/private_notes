@@ -744,13 +744,17 @@ class _SettingsPageState extends State<SettingsPage> {
     if (settings.lockEnabled) {
       final bool ok = await verifyIdentity(
         context,
-        settings: settings,
+        repository: repository,
         reason: '验证身份后关闭应用锁',
       );
       if (!ok || !mounted) {
         return;
       }
-      await repository.updateSettings(settings.copyWith(lockEnabled: false));
+      // 验证过程中可能写过失败计数（成功后清零），必须取最新设置再改，
+      // 否则会把过期的 settings 整份写回去。
+      await repository.updateSettings(
+        repository.settings.copyWith(lockEnabled: false),
+      );
       if (mounted) {
         _showSnack('已关闭应用锁');
       }
@@ -1342,7 +1346,7 @@ class _SettingsPageState extends State<SettingsPage> {
       if (include) {
         final bool ok = await verifyIdentity(
           context,
-          settings: repository.settings,
+          repository: repository,
           reason: '导出锁定笔记（明文）',
         );
         if (!ok || !mounted) {

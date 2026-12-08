@@ -89,6 +89,8 @@ class NoteSettings {
     this.autoLockSeconds = 0,
     this.pinHash,
     this.pinSalt,
+    this.pinFailedAttempts = 0,
+    this.pinLockedUntil,
     this.secureScreen = true,
     this.externalBackupUri,
     this.lastExternalBackupAt,
@@ -112,6 +114,15 @@ class NoteSettings {
   /// 设备没有安全锁屏时的备用 PIN（PBKDF2 哈希 + 盐，均 base64）。
   final String? pinHash;
   final String? pinSalt;
+
+  /// 连续输错 PIN 的次数（解锁成功后清零）。
+  ///
+  /// 6 位 PIN 只有一百万个组合，不节流的话对着锁屏页慢慢试也能试开；
+  /// 这个计数和下面的锁定截止时间是跨重启生效的。
+  final int pinFailedAttempts;
+
+  /// PIN 处于退避窗口时的截止时间（ISO 字符串）；null = 不在退避中。
+  final String? pinLockedUntil;
 
   /// 锁定内容打开期间禁止截屏 / 多任务预览（FLAG_SECURE）。
   final bool secureScreen;
@@ -147,6 +158,9 @@ class NoteSettings {
     int? autoLockSeconds,
     String? pinHash,
     String? pinSalt,
+    int? pinFailedAttempts,
+    String? pinLockedUntil,
+    bool clearPinLockout = false,
     bool? secureScreen,
     String? externalBackupUri,
     String? lastExternalBackupAt,
@@ -164,6 +178,11 @@ class NoteSettings {
       autoLockSeconds: autoLockSeconds ?? this.autoLockSeconds,
       pinHash: pinHash ?? this.pinHash,
       pinSalt: pinSalt ?? this.pinSalt,
+      pinFailedAttempts: pinFailedAttempts ?? this.pinFailedAttempts,
+      // 退避结束要真正清空（可空字段没法用 ?? 表达「清空」）。
+      pinLockedUntil: clearPinLockout
+          ? null
+          : (pinLockedUntil ?? this.pinLockedUntil),
       secureScreen: secureScreen ?? this.secureScreen,
       // 可空字段没法用 ?? 表达「清空」，关闭外置备份时显式传 clear。
       externalBackupUri: clearExternalBackup
@@ -187,6 +206,8 @@ class NoteSettings {
         'autoLockSeconds': autoLockSeconds,
         if (pinHash != null) 'pinHash': pinHash,
         if (pinSalt != null) 'pinSalt': pinSalt,
+        if (pinFailedAttempts > 0) 'pinFailedAttempts': pinFailedAttempts,
+        if (pinLockedUntil != null) 'pinLockedUntil': pinLockedUntil,
         'secureScreen': secureScreen,
         if (externalBackupUri != null) 'externalBackupUri': externalBackupUri,
         if (lastExternalBackupAt != null)
@@ -210,6 +231,8 @@ class NoteSettings {
     final autoLockSeconds = json['autoLockSeconds'];
     final pinHash = json['pinHash'];
     final pinSalt = json['pinSalt'];
+    final pinFailedAttempts = json['pinFailedAttempts'];
+    final pinLockedUntil = json['pinLockedUntil'];
     final secureScreen = json['secureScreen'];
     final externalBackupUri = json['externalBackupUri'];
     final lastExternalBackupAt = json['lastExternalBackupAt'];
@@ -224,6 +247,14 @@ class NoteSettings {
       autoLockSeconds: autoLockSeconds is int ? autoLockSeconds : 0,
       pinHash: pinHash is String && pinHash.isNotEmpty ? pinHash : null,
       pinSalt: pinSalt is String && pinSalt.isNotEmpty ? pinSalt : null,
+      pinFailedAttempts:
+          pinFailedAttempts is int && pinFailedAttempts > 0
+              ? pinFailedAttempts
+              : 0,
+      pinLockedUntil:
+          pinLockedUntil is String && pinLockedUntil.isNotEmpty
+              ? pinLockedUntil
+              : null,
       secureScreen: secureScreen is bool ? secureScreen : true,
       externalBackupUri: externalBackupUri is String && externalBackupUri.isNotEmpty
           ? externalBackupUri
@@ -251,6 +282,8 @@ class NoteSettings {
       other.autoLockSeconds == autoLockSeconds &&
       other.pinHash == pinHash &&
       other.pinSalt == pinSalt &&
+      other.pinFailedAttempts == pinFailedAttempts &&
+      other.pinLockedUntil == pinLockedUntil &&
       other.secureScreen == secureScreen &&
       other.externalBackupUri == externalBackupUri &&
       other.lastExternalBackupAt == lastExternalBackupAt &&
@@ -267,6 +300,8 @@ class NoteSettings {
         autoLockSeconds,
         pinHash,
         pinSalt,
+        pinFailedAttempts,
+        pinLockedUntil,
         secureScreen,
         externalBackupUri,
         lastExternalBackupAt,

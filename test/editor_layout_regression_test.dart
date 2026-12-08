@@ -1523,6 +1523,88 @@ void main() {
       expect(hasCard, isTrue, reason: '代码块必须有整宽圆角卡片背景');
     });
 
+    testWidgets('代码块显示语言标签，可一键复制代码', (WidgetTester tester) async {      final List<MethodCall> calls = <MethodCall>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (MethodCall call) async {
+          calls.add(call);
+          return null;
+        },
+      );
+      addTearDown(() {
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        );
+      });
+      final NoteRepository repository =
+          await _createRepository(tester, 'xiaoji_code_copy_');
+      await tester.pumpWidget(
+        _buildEditor(
+          repository,
+          _note('code_copy', '```dart\nvoid main() {}\n```'),
+          autoFocus: false,
+        ),
+      );
+      await _pumpFrames(tester, frames: 12);
+
+      expect(find.text('Dart'), findsOneWidget, reason: '卡片左上角显示语言');
+      final Finder copy = find.byIcon(Icons.content_copy_rounded);
+      expect(copy, findsOneWidget, reason: '卡片右上角提供复制入口');
+
+      await tester.tap(copy);
+      await tester.pump();
+      final MethodCall clipboard = calls.firstWhere(
+        (MethodCall call) => call.method == 'Clipboard.setData',
+        orElse: () => throw StateError('复制按钮没有写剪贴板'),
+      );
+      expect(
+        (clipboard.arguments as Map<Object?, Object?>)['text'],
+        'void main() {}',
+        reason: '复制的是代码正文，不带围栏和语言标记',
+      );
+      // 等提示条自己收掉：SnackBar 的定时器留在测试结尾会被判成「定时器泄漏」。
+      await tester.pump(const Duration(seconds: 3));
+    });
+
+    testWidgets('长文滚动后顶栏下沿出现阅读进度', (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final String body = List<String>.generate(
+        60,
+        (int i) => '第 $i 段正文内容',
+      ).join('\n\n');
+      final NoteRepository repository =
+          await _createRepository(tester, 'xiaoji_read_progress_');
+      await tester.pumpWidget(
+        _buildEditor(
+          repository,
+          _note('read_progress', body),
+          autoFocus: false,
+        ),
+      );
+      await _pumpFrames(tester, frames: 12);
+
+      const ValueKey<String> barKey = ValueKey<String>('read-progress');
+      expect(
+        tester.widget<FractionallySizedBox>(find.byKey(barKey)).widthFactor,
+        0,
+        reason: '还没滚动时不该出现进度线',
+      );
+
+      await tester.drag(find.byType(SuperEditor), const Offset(0, -600));
+      await tester.pumpAndSettle();
+
+      final double? progress =
+          tester.widget<FractionallySizedBox>(find.byKey(barKey)).widthFactor;
+      expect(progress, isNotNull);
+      expect(progress! > 0, isTrue, reason: '滚动后进度线要按比例长出来');
+      expect(progress < 1, isTrue, reason: '只滚了一部分，不该是满格');
+    });
+
     testWidgets('代码块底色与正文左缘正确', (WidgetTester tester) async {
       tester.view.physicalSize = const Size(360, 800);
       tester.view.devicePixelRatio = 1;
