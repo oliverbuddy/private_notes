@@ -587,6 +587,27 @@ class _TableCellSheetState extends State<_TableCellSheet> {
               ),
             ),
             const SizedBox(height: 16),
+            // 保存放在结构操作之前：键盘弹起来时，首屏可见的必须是
+            // 「改完字 → 保存」这条主路径，插入/删除行列可以往下滚。
+            SizedBox(
+              height: AppSize.button,
+              child: FilledButton(
+                onPressed: () => _close(_TableCellAction.save),
+                child: const Text('保存'),
+              ),
+            ),
+            const SizedBox(height: 20),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                '表格操作',
+                style: TextStyle(
+                  fontSize: AppFontSize.label,
+                  color: colors.tertiary,
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
             Wrap(
               spacing: 8,
               runSpacing: 8,
@@ -627,15 +648,7 @@ class _TableCellSheetState extends State<_TableCellSheet> {
                 ),
               ],
             ),
-            const SizedBox(height: 20),
-            SizedBox(
-              height: AppSize.button,
-              child: FilledButton(
-                onPressed: () => _close(_TableCellAction.save),
-                child: const Text('保存'),
-              ),
-            ),
-            const SizedBox(height: 4),
+            const SizedBox(height: 8),
             TextButton(
               onPressed: () => _close(_TableCellAction.deleteTable),
               child: Text(

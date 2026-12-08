@@ -472,7 +472,9 @@ class _SettingsPageState extends State<SettingsPage> {
                               onTap: () => _openAppLockSettings(settings),
                             ),
                             AppListRow(
-                              label: '锁定内容禁止截屏',
+                              // 只承诺实际做得到的事：锁定时 + 离开前台时遮住，
+                              // 正常使用（前台未锁）仍然允许用户自己截屏。
+                              label: '锁定时与后台禁止截屏',
                               value: settings.secureScreen ? '开' : '关',
                               chevron: true,
                               onTap: () => repository.updateSettings(

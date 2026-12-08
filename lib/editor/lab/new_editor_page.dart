@@ -1480,7 +1480,11 @@ class _NewEditorPageState extends State<NewEditorPage>
         selection.isCollapsed) {
       _typingStyleNodeId = selection.extent.nodeId;
     }
-    _commands.handleCommand(command);
+    final bool insertedTable = _commands.handleCommand(command);
+    if (insertedTable) {
+      // 表格是只读网格：不给这句话，用户不知道格子能点、也不知道怎么进编辑。
+      _showHint('点单元格即可编辑');
+    }
     _refreshActiveCommands();
     // 块级 / 插入类命令是一次性结构动作：执行后立刻收面板、回键盘，
     // 用户可以马上继续输入（不用再点一次 Aa，符合「点一下就走」的直觉）。
@@ -1673,7 +1677,11 @@ class _NewEditorPageState extends State<NewEditorPage>
       _showLinkSheet();
       return;
     }
-    _commands.handleCommand(command);
+    final bool insertedTable = _commands.handleCommand(command);
+    if (insertedTable) {
+      // 表格是只读网格：不给这句话，用户不知道格子能点、也不知道怎么进编辑。
+      _showHint('点单元格即可编辑');
+    }
     _refreshActiveCommands();
   }
 

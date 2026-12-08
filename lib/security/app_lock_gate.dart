@@ -114,6 +114,10 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
     }
   }
 
+  /// App 是否在前台。离开前台期间也要开 FLAG_SECURE：多任务缩略图是在
+  /// 离开的瞬间抓的，只靠「锁定时才开」挡不住那段自动锁定延迟窗口。
+  bool _foreground = true;
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (!_enabled) {
@@ -125,20 +129,11 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
     if (SecurityService.isAuthenticating) {
       return;
     }
-    // 只认 paused：hidden 在「从别的 Activity 返回」时也会触发（顺序是
-    // paused → hidden → inactive → resumed），系统验证页一关就会先来一次
-    // hidden，自动锁定设为「立即」时又会重新上锁。paused 已经足够表达
-    // 「App 离开前台」。
-    if (state == AppLifecycleState.paused) {
-      _backgroundedAt = DateTime.now();
-      if (widget.repository.settings.autoLockSeconds == 0) {
-        // 「立即锁定」：一退到后台就锁，回来必验证。
-        if (!_locked) {
-          setState(() => _locked = true);
-          _applySecureFlag();
-        }
+    if (state == AppLifecycleState.resumed) {
+      if (!_foreground) {
+        _foreground = true;
+        _applySecureFlag();
       }
-    } else if (state == AppLifecycleState.resumed) {
       final DateTime? leftAt = _backgroundedAt;
       _backgroundedAt = null;
       if (leftAt == null || _locked) {
@@ -149,12 +144,39 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
         setState(() => _locked = true);
         _applySecureFlag();
       }
+      return;
+    }
+    // 只认 paused 来判定「App 离开前台」做自动锁定：hidden 在「从别的
+    // Activity 返回」时也会触发（顺序是 paused → hidden → inactive →
+    // resumed），系统验证页一关就会先来一次 hidden，自动锁定设为「立即」
+    // 时又会重新上锁。paused 已经足够表达「App 离开前台」。
+    //
+    // 但 FLAG_SECURE 要更早开：inactive 是第一个「可能被抓缩略图」的信号，
+    // 等到 paused 再开会留下一帧没遮住的后台预览。
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused) {
+      if (_foreground) {
+        _foreground = false;
+        _applySecureFlag();
+      }
+    }
+    if (state == AppLifecycleState.paused) {
+      _backgroundedAt = DateTime.now();
+      if (widget.repository.settings.autoLockSeconds == 0) {
+        // 「立即锁定」：一退到后台就锁，回来必验证。
+        if (!_locked) {
+          setState(() => _locked = true);
+          _applySecureFlag();
+        }
+      }
     }
   }
 
   void _applySecureFlag() {
-    final bool shouldSecure =
-        _locked && widget.repository.settings.secureScreen;
+    // 锁定中，或已经离开前台：两种情况正文都不该出现在截图/后台预览里。
+    final bool shouldSecure = widget.repository.settings.secureScreen &&
+        (_locked || !_foreground);
     // 失败不影响锁屏本身（部分 ROM 可能不支持）。
     _security
         .setSecureHolder(_secureKey, shouldSecure)

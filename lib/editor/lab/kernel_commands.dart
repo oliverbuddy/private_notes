@@ -37,7 +37,11 @@ class KernelCommands {
   final CommonEditorOperations ops;
 
   /// 工具条命令总入口。
-  void handleCommand(MarkdownCommand command) {
+  ///
+  /// 返回 true 表示这次真的插入了一张表格：表格是只读网格，调用方需要
+  /// 给一次「点单元格即可编辑」的提示，否则用户不知道格子能点。
+  bool handleCommand(MarkdownCommand command) {
+    var insertedTable = false;
     switch (command) {
       case MarkdownCommand.paragraph:
         _convertToParagraph();
@@ -88,7 +92,7 @@ class KernelCommands {
         _insertDivider();
         break;
       case MarkdownCommand.table:
-        _insertTable();
+        insertedTable = _insertTable();
         break;
       case MarkdownCommand.indent:
         _indent(true);
@@ -97,6 +101,7 @@ class KernelCommands {
         _indent(false);
         break;
     }
+    return insertedTable;
   }
 
   /// 行内样式切换。
@@ -577,20 +582,22 @@ class KernelCommands {
   /// 单元格是只读网格，靠点按进编辑弹层：光标若留在表格上有两个问题 ——
   /// 键盘弹出来却没地方输入，用户以为卡住；插入表格后想接着写字还得自己
   /// 点空白。所以这里固定垫一个空段落接住光标。
-  void _insertTable() {
+  ///
+  /// 返回是否真的插入了表格（调用方据此给一次可发现性提示）。
+  bool _insertTable() {
     final DocumentSelection? selection = composer.selection;
     if (selection == null) {
-      return;
+      return false;
     }
     if (selection.base.nodeId != selection.extent.nodeId) {
-      return;
+      return false;
     }
     final DocumentNode? node = document.getNodeById(selection.extent.nodeId);
     if (node is! ParagraphNode) {
-      return;
+      return false;
     }
     if (node.getMetadataValue(NodeMetadata.blockType) == codeAttribution) {
-      return;
+      return false;
     }
 
     final TableBlockNode table = TableEditing.empty();
@@ -619,6 +626,7 @@ class KernelCommands {
         SelectionReason.userInteraction,
       ),
     ]);
+    return true;
   }
 
   // ---------------------------------------------------------------------------

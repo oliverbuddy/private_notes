@@ -335,4 +335,56 @@ void main() {
       expect(button.onPressed, isNull, reason: '退避期间不该还能点');
     });
   });
+
+  group('后台预览保护', () {
+    testWidgets('解锁后允许截屏；退到后台立刻遮住，回前台恢复', (
+      WidgetTester tester,
+    ) async {
+      final List<bool> secureCalls = <bool>[];
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(nativeChannel, (MethodCall call) async {
+        switch (call.method) {
+          case 'isDeviceSecure':
+            return true;
+          case 'authenticate':
+            authCompleter = Completer<bool>();
+            return authCompleter!.future;
+          case 'setSecureScreen':
+            secureCalls.add(call.arguments['enabled'] as bool);
+            return true;
+        }
+        return null;
+      });
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(nativeChannel, null);
+      });
+
+      // 1 分钟自动锁定：退到后台不会立刻上锁，正好覆盖「延迟窗口」。
+      final repository = await openRepository(tester, autoLockSeconds: 60);
+      await pumpGate(tester, repository);
+      expect(secureCalls.last, isTrue, reason: '冷启动锁屏期间要遮住');
+
+      await unlockBySystemAuth(tester);
+      expect(
+        secureCalls.last,
+        isFalse,
+        reason: '已解锁且在前台，不应该阻止用户正常截屏',
+      );
+
+      await background(tester);
+      expect(
+        secureCalls.last,
+        isTrue,
+        reason: '离开前台后多任务缩略图不能露出正文',
+      );
+
+      await foreground(tester);
+      expect(
+        secureCalls.last,
+        isFalse,
+        reason: '回到前台、未到锁定时间时恢复截屏',
+      );
+      expect(find.text('小记已锁定'), findsNothing);
+    });
+  });
 }

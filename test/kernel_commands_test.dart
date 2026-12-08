@@ -484,7 +484,11 @@ void main() {
     test('空段落原地变表格，光标落到表格下方的新段落', () {
       placeCaretAt(0);
 
-      commands.handleCommand(MarkdownCommand.table);
+      expect(
+        commands.handleCommand(MarkdownCommand.table),
+        isTrue,
+        reason: '插入成功要告诉页面去提示「点单元格编辑」',
+      );
 
       final TableBlockNode table = document.whereType<TableBlockNode>().single;
       expect(table.rowCount, 3);
@@ -528,7 +532,7 @@ void main() {
       );
       placeCaretAt(0, offset: 3);
 
-      commands.handleCommand(MarkdownCommand.table);
+      expect(commands.handleCommand(MarkdownCommand.table), isTrue);
 
       expect(document.getNodeAt(0), isA<ParagraphNode>());
       expect(
@@ -537,6 +541,33 @@ void main() {
       );
       expect(document.getNodeAt(1), isA<TableBlockNode>());
       expect(document.getNodeAt(2), isA<ParagraphNode>());
+    });
+
+    test('代码块里不插表格，也不提示', () {
+      document = deserializeXiaojiMarkdown('```\ncode\n```');
+      composer = MutableDocumentComposer();
+      editor = createDefaultDocumentEditor(
+        document: document,
+        composer: composer,
+        isHistoryEnabled: true,
+      );
+      ops = CommonEditorOperations(
+        document: document,
+        editor: editor,
+        composer: composer,
+        documentLayoutResolver: () =>
+            throw UnimplementedError('命令映射不依赖布局解析器'),
+      );
+      commands = KernelCommands(
+        editor: editor,
+        document: document,
+        composer: composer,
+        ops: ops,
+      );
+      placeCaretAt(0, offset: 2);
+
+      expect(commands.handleCommand(MarkdownCommand.table), isFalse);
+      expect(document.whereType<TableBlockNode>(), isEmpty);
     });
   });
 }

@@ -124,7 +124,7 @@ class NoteSettings {
   /// PIN 处于退避窗口时的截止时间（ISO 字符串）；null = 不在退避中。
   final String? pinLockedUntil;
 
-  /// 锁定内容打开期间禁止截屏 / 多任务预览（FLAG_SECURE）。
+  /// 锁定期间、以及离开前台期间禁止截屏 / 多任务预览（FLAG_SECURE）。
   final bool secureScreen;
 
   /// 外置备份目录（SAF 树 URI）；null = 未开启。
