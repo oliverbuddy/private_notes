@@ -5368,16 +5368,37 @@ class _VersionHistorySheet extends StatelessWidget {
 ///
 /// 不做编辑：源码就是存储格式，直接改会绕过编辑器的结构校验（表格列数、
 /// 附件路径这类东西写坏了页面会崩）。要看、要复制都行，改请回正文。
-class _MarkdownSourceSheet extends StatelessWidget {
+class _MarkdownSourceSheet extends StatefulWidget {
   const _MarkdownSourceSheet({required this.markdown});
 
   final String markdown;
 
-  Future<void> _copy(BuildContext context) async {
-    await Clipboard.setData(ClipboardData(text: markdown));
-    if (context.mounted) {
-      showSnack(context, message: '已复制 Markdown 源码');
+  @override
+  State<_MarkdownSourceSheet> createState() => _MarkdownSourceSheetState();
+}
+
+class _MarkdownSourceSheetState extends State<_MarkdownSourceSheet> {
+  final ScrollController _scrollController = ScrollController();
+
+  /// 复制成功后就地改按钮文案。
+  ///
+  /// 底部的 snack 提示会被弹层本身挡住（SnackBar 在 Scaffold 内，弹层在
+  /// Navigator overlay 之上），用户点了「复制」看不到任何反馈。
+  bool _copied = false;
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _copy() async {
+    await Clipboard.setData(ClipboardData(text: widget.markdown));
+    if (!mounted) {
+      return;
     }
+    setState(() => _copied = true);
+    showSnack(context, message: '已复制 Markdown 源码');
   }
 
   @override
@@ -5400,16 +5421,17 @@ class _MarkdownSourceSheet extends StatelessWidget {
                   ),
                 ),
                 TextButton(
-                  onPressed: markdown.isEmpty ? null : () => _copy(context),
-                  child: const Text('复制'),
+                  onPressed:
+                      widget.markdown.isEmpty ? null : _copy,
+                  child: Text(_copied ? '已复制' : '复制'),
                 ),
               ],
             ),
             const SizedBox(height: 8),
             ConstrainedBox(
-              // 最多占半屏：再长就滚动，关闭按钮永远留在原地。
+              // 最多占六成屏：再长就滚动，关闭按钮永远留在原地。
               constraints: BoxConstraints(
-                maxHeight: MediaQuery.sizeOf(context).height * 0.5,
+                maxHeight: MediaQuery.sizeOf(context).height * 0.62,
               ),
               child: Container(
                 decoration: BoxDecoration(
@@ -5417,14 +5439,25 @@ class _MarkdownSourceSheet extends StatelessWidget {
                   borderRadius: BorderRadius.circular(AppRadius.block),
                 ),
                 padding: const EdgeInsets.all(12),
-                child: SingleChildScrollView(
-                  child: SelectableText(
-                    markdown.isEmpty ? '（空笔记）' : markdown,
-                    style: TextStyle(
-                      fontFamily: 'monospace',
-                      fontSize: AppFontSize.meta,
-                      height: 1.6,
-                      color: colors.text,
+                // 不要用 SelectableText：它和全局的 BouncingScrollPhysics
+                // 抢手势，真机上拖动源码完全不滚动（用户反馈「不能往下滑」，
+                // 只能看到第一屏）。SelectionArea + Text 是 Material 3 推荐
+                // 的组合：长按仍可选中复制，普通拖动交给外层滚动。
+                // 附件预览页踩过同一个坑，这里保持同一套写法。
+                child: Scrollbar(
+                  controller: _scrollController,
+                  child: SingleChildScrollView(
+                    controller: _scrollController,
+                    child: SelectionArea(
+                      child: Text(
+                        widget.markdown.isEmpty ? '（空笔记）' : widget.markdown,
+                        style: TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: AppFontSize.meta,
+                          height: 1.6,
+                          color: colors.text,
+                        ),
+                      ),
                     ),
                   ),
                 ),

@@ -2269,8 +2269,14 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Markdown 源码'), findsOneWidget);
-      final SelectableText source =
-          tester.widget<SelectableText>(find.byType(SelectableText));
+      // 源码区是 SelectionArea + Text（不是 SelectableText：后者会和全局
+      // BouncingScrollPhysics 抢手势，真机上拖动不滚）。
+      final Text source = tester.widget<Text>(
+        find.descendant(
+          of: find.byType(SelectionArea),
+          matching: find.byType(Text),
+        ),
+      );
       expect(source.data, contains('# 标题'));
       expect(source.data, contains('正文内容'));
 
