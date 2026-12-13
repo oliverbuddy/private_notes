@@ -77,11 +77,13 @@ class NoteTileComfortable extends StatelessWidget {
         ? ''
         : preview.plainText;
 
-    // iOS 正文 17pt / 行高 1.5。
+    // 与详情页同一口径：字号 16、行高 1.6、字距 0.3（见详情页
+    // `_buildStylesheet` 的正文规则）。以前这里用 1.5 / 0，同一篇笔记在
+    // 列表里更紧、点进去更松，来回切换会觉得"字变了"。
     final summaryStyle = TextStyle(
       fontSize: AppFontSize.body,
-      height: 1.5,
-      letterSpacing: 0,
+      height: 1.6,
+      letterSpacing: 0.3,
       leadingDistribution: TextLeadingDistribution.even,
       color: colors.text,
     );
@@ -274,14 +276,17 @@ class NoteTileComfortable extends StatelessWidget {
           source: text,
           style: style,
           colors: colors,
-          headingBoost: 0.86,
+          // 1.0 = 与详情页同一套标题层级。以前压到 0.86，卡片里的 H1/H2
+          // 比详情小一档，标题的视觉重量也对不上。
+          headingBoost: 1,
           maxLines: lines,
           lineCache: preview,
           cachePrefix: 'seg$index',
         );
       }
       if (widgets.isNotEmpty) {
-        widgets.add(const SizedBox(height: 10));
+        // 与详情页的段前距（12）一致。以前是 10，卡片里的段落比详情更挤。
+        widgets.add(const SizedBox(height: 12));
       }
       widgets.add(widget);
     }

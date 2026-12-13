@@ -576,13 +576,17 @@ class BackupService {
   ///
   /// 「从备份恢复」要能选到这些文件：私有目录在系统文件管理器里看不到，
   /// 只靠「选择文件」等于永远恢复不了自动/立即备份。
-  Future<List<BackupEntry>> listBackups({int limit = 6}) async {
+  ///
+  /// 默认上限覆盖全部保留策略（auto 2 + manual 3 + pre-restore 3 = 8），
+  /// 否则恢复弹层显示的「共 N 份 / 总占用」会少算。
+  Future<List<BackupEntry>> listBackups({int limit = 10}) async {
     final List<_BackupFile> files = await _listBackupFiles();
     return files
         .take(limit)
         .map((_BackupFile item) => BackupEntry(
               file: item.file,
               time: item.time,
+              size: item.size,
               kind: BackupKind.ofName(p.basename(item.file.path)),
             ))
         .toList();
@@ -612,12 +616,17 @@ class BackupService {
         continue;
       }
       DateTime time;
+      int size = 0;
       try {
-        time = await entity.lastModified();
+        // 一次 stat 同时拿修改时间与体积：列表要显示「这份占多大」，
+        // 用户才知道该不该清理旧备份。
+        final FileStat stat = await entity.stat();
+        time = stat.modified;
+        size = stat.size;
       } catch (_) {
         time = DateTime.fromMillisecondsSinceEpoch(0);
       }
-      files.add(_BackupFile(entity, time));
+      files.add(_BackupFile(entity, time, size));
     }
     files.sort((_BackupFile a, _BackupFile b) {
       final int byTime = b.time.compareTo(a.time);
@@ -1193,11 +1202,15 @@ class BackupEntry {
     required this.file,
     required this.time,
     required this.kind,
+    this.size = 0,
   });
 
   final File file;
   final DateTime time;
   final BackupKind kind;
+
+  /// 备份包体积（字节）。取不到时为 0，界面据此隐藏体积文案。
+  final int size;
 
   String get path => file.path;
 
@@ -1289,8 +1302,9 @@ class _BackupSourceStats {
 
 /// 备份文件与它的修改时间（列表、清理共用）。
 class _BackupFile {
-  const _BackupFile(this.file, this.time);
+  const _BackupFile(this.file, this.time, [this.size = 0]);
 
   final File file;
   final DateTime time;
+  final int size;
 }

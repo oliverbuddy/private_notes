@@ -236,7 +236,12 @@ Future<String?> showRestoreSourceMenu(
               padding: const EdgeInsets.fromLTRB(16, 4, 20, 12),
               child: Text(
                 '恢复是合并覆盖：同一条笔记以备份为准，其它笔记保留。'
-                '恢复前会自动留一份当前数据的快照。',
+                '恢复前会自动留一份当前数据的快照。'
+                // 应用内备份会占手机存储：直接给出总占用，用户才知道
+                // 为什么「存储空间」里少了一截，也才知道有旧备份可清。
+                '${backups.isEmpty ? '' : '\n应用内备份 '
+                    '${backups.length} 份，共 '
+                    '${storageSizeLabel(backups.fold<int>(0, (int sum, BackupEntry e) => sum + e.size))}'}',
                 style: TextStyle(
                   fontSize: AppFontSize.meta,
                   height: 1.6,
@@ -429,7 +434,9 @@ class _BackupEntryRow extends StatelessWidget {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    entry.kind.label,
+                    entry.size > 0
+                        ? '${entry.kind.label} · ${storageSizeLabel(entry.size)}'
+                        : entry.kind.label,
                     style: TextStyle(
                         fontSize: AppFontSize.caption, color: colors.tertiary),
                   ),
