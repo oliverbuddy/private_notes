@@ -106,10 +106,13 @@ Future<BackupAction?> showBackupMenu(
       final AppColors colors = AppColors.of(sheetContext);
 
       String autoSubtitle() {
+        // 只说「现在是什么状态、数据在哪」，不讲实现原理。
         if (!autoEnabled) {
-          return '关闭时仍每天备份到应用内（保留最近 2 份）';
+          return '每天自动备份到应用内（保留 2 份）';
         }
-        return '文件夹：$folderLabel · $autoStatusLabel';
+        return autoStatusLabel.isEmpty
+            ? '当前文件夹：$folderLabel'
+            : '当前文件夹：$folderLabel · $autoStatusLabel';
       }
 
       return SafeArea(
@@ -149,17 +152,18 @@ Future<BackupAction?> showBackupMenu(
             ),
             if (autoEnabled)
               _ActionRow(
+                icon: Icons.folder_outlined,
                 label: '更换文件夹',
-                subtitle: '当前：$folderLabel',
+                subtitle: folderLabel,
                 onTap: () =>
                     Navigator.of(sheetContext).pop(BackupAction.changeFolder),
               ),
             if (autoEnabled)
               _SwitchRow(
-                title: '加密外置备份',
+                title: '加密备份包',
                 subtitle: encrypted
-                    ? '已开启：备份包用口令加密，恢复时需要输入口令'
-                    : '关闭时备份包是明文 zip，网盘同步时会原样上传',
+                    ? '打开备份需要口令'
+                    : '明文 zip，网盘同步时会原样上传',
                 value: encrypted,
                 enabled: !autoBusy,
                 onChanged: () =>
@@ -171,11 +175,12 @@ Future<BackupAction?> showBackupMenu(
             FutureBuilder<int>(
               future: backupBytes,
               builder: (BuildContext context, AsyncSnapshot<int> snapshot) {
-                const String base = '存到应用内，含锁定笔记密文（只能在本机恢复）';
+                const String base = '存到应用内';
                 return _ActionRow(
+                  icon: Icons.save_outlined,
                   label: '立即备份',
                   subtitle: snapshot.hasData
-                      ? '$base · 预计备份包 ${storageSizeLabel(snapshot.data!)}'
+                      ? '$base · 预计 ${storageSizeLabel(snapshot.data!)}'
                       : base,
                   onTap: () =>
                       Navigator.of(sheetContext).pop(BackupAction.backupNow),
@@ -183,19 +188,22 @@ Future<BackupAction?> showBackupMenu(
               },
             ),
             _ActionRow(
-              label: '导出 zip（换机 / 归档）…',
-              subtitle: '另存为文件，可包含锁定笔记明文',
+              icon: Icons.file_upload_outlined,
+              label: '导出 zip 文件…',
+              subtitle: '换机或归档，可含锁定笔记明文',
               onTap: () =>
                   Navigator.of(sheetContext).pop(BackupAction.exportZip),
             ),
             _ActionRow(
+              icon: Icons.restore_rounded,
               label: '从备份恢复',
-              subtitle: '按备份条目回到快照，备份外的笔记不受影响',
+              subtitle: '选一份备份或 zip，覆盖同名笔记',
               onTap: () => Navigator.of(sheetContext).pop(BackupAction.restore),
             ),
             _ActionRow(
+              icon: Icons.file_download_outlined,
               label: '导入 Markdown 文件…',
-              subtitle: '从其它 App 导入 .md，图片不随文件搬运',
+              subtitle: '从其它 App 导入 .md（不含图片）',
               onTap: () =>
                   Navigator.of(sheetContext).pop(BackupAction.importMarkdown),
             ),
@@ -235,12 +243,10 @@ Future<String?> showRestoreSourceMenu(
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 4, 20, 12),
               child: Text(
-                '恢复是合并覆盖：同一条笔记以备份为准，其它笔记保留。'
-                '恢复前会自动留一份当前数据的快照。'
+                '同一条笔记以备份为准，其它笔记保留；恢复前自动留快照。'
                 // 应用内备份会占手机存储：直接给出总占用，用户才知道
                 // 为什么「存储空间」里少了一截，也才知道有旧备份可清。
-                '${backups.isEmpty ? '' : '\n应用内备份 '
-                    '${backups.length} 份，共 '
+                '${backups.isEmpty ? '' : '\n应用内 ${backups.length} 份 · 共 '
                     '${storageSizeLabel(backups.fold<int>(0, (int sum, BackupEntry e) => sum + e.size))}'}',
                 style: TextStyle(
                   fontSize: AppFontSize.meta,
@@ -253,7 +259,7 @@ Future<String?> showRestoreSourceMenu(
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 20, 12),
                 child: Text(
-                  '还没有应用内备份，可以从文件选择一份 zip。',
+                  '暂无应用内备份，可从文件选择一份 zip。',
                   style: TextStyle(
                     fontSize: AppFontSize.label,
                     height: 1.5,

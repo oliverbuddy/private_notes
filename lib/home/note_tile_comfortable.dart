@@ -285,8 +285,10 @@ class NoteTileComfortable extends StatelessWidget {
         );
       }
       if (widgets.isNotEmpty) {
-        // 与详情页的段前距（12）一致。以前是 10，卡片里的段落比详情更挤。
-        widgets.add(const SizedBox(height: 12));
+        // 卡片内部的块间距用 6（与详情页列表项间距同档）。摘要卡片是
+        // 预览，不能照搬阅读页的 12：一段正文 + 一张表 + 一张图各自再加
+        // 12，卡片会显得稀稀拉拉。
+        widgets.add(const SizedBox(height: 6));
       }
       widgets.add(widget);
     }
@@ -372,7 +374,6 @@ class _SummaryMarkdown extends StatelessWidget {
       return const SizedBox.shrink();
     }
     final List<_SummaryBlock> blocks = _split(source);
-    final double lineHeight = (style.fontSize ?? 17) * (style.height ?? 1.2);
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
         // 跨块统计「实际视觉行数」：以前每个块各自 maxLines，长行折行后
@@ -381,14 +382,27 @@ class _SummaryMarkdown extends StatelessWidget {
         final TextScaler textScaler = MediaQuery.textScalerOf(context);
         int remaining = math.max(1, maxLines);
         final List<Widget> children = <Widget>[];
+        // 连续空行合并成一个 6dp 缝隙。
+        //
+        // 摘要卡片不是正文：一个空行按整行高（16×1.6=25.6）撑开，再叠加
+        // 块间距，5 行预算会被空行吃掉一大半，用户看到的就是「字少、
+        // 间距巨大」。折叠后段落之间只留 6dp，卡片节奏和正文段落一致
+        // 但更紧凑（卡片是预览，不是阅读页）。
+        bool pendingBlank = false;
         for (final _SummaryBlock block in blocks) {
           if (remaining <= 0) {
             break;
           }
           if (block.isBlank) {
-            children.add(SizedBox(height: lineHeight));
-            remaining -= 1;
+            if (children.isNotEmpty) {
+              pendingBlank = true;
+            }
             continue;
+          }
+          if (pendingBlank) {
+            children.add(const SizedBox(height: 6));
+            pendingBlank = false;
+            remaining -= 1;
           }
           if (block.attachmentName != null) {
             children.add(_buildAttachment(block.attachmentName!));
