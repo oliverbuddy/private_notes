@@ -1,12 +1,33 @@
 name: Release APK
 
-# 触发：推 v* 标签（正式发布）或在 Actions 页手动触发。
+# 触发：
+#  - 推 v* 标签：正式发布（创建 GitHub Release）；
+#  - 推 main 且改了 Android 构建 / 依赖锁文件 / 工作流本身：只构建预热缓存，
+#    不创建 Release；
+#  - 每周一定时预热一次缓存，避免 7 天未访问被 GitHub 清掉；
+#  - Actions 页手动触发：只构建并上传 artifact，不发布。
+#
+# 为什么要预热：GitHub Actions 的缓存作用域绑定 ref，标签构建只能读同标签
+# 或默认分支（main）的缓存，不同标签之间互不可见。以前只在推标签时构建，
+# 每次发布都是冷缓存（重下 Flutter SDK、Gradle 依赖、pdfium/sqlite3 原生库）。
+# 把缓存定期/按变更在 main 上存好，标签发布就能直接命中。
+#
 # Fork PR 拿不到 Secrets（GitHub 默认），且下面显式排除了 pull_request 事件，
 # 他人 fork 改代码后无法借 CI 拿到签名密钥。
 on:
   push:
     tags:
       - "v*"
+    branches:
+      - main
+    # 标签推送不评估 paths；只有 main 分支推送按这些路径决定是否预热。
+    paths:
+      - "android/**"
+      - "pubspec.lock"
+      - ".github/workflows/**"
+  schedule:
+    # 每周一 03:00 UTC（北京时间 11:00）预热缓存。
+    - cron: "0 3 * * 1"
   workflow_dispatch:
 
 permissions:
@@ -23,6 +44,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # 拉全量 tag 历史：release notes 的「上一版对比」需要上一个 tag。
+          fetch-depth: 0
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -40,6 +64,8 @@ jobs:
           # 与本地一致，避免 runner 缓存的旧 stable 让 `pub get` 直接失败。
           flutter-version: 3.47.9
           cache: true
+          # 缓存 ~/.pub-cache：标签构建可复用 main 上预热好的依赖包。
+          pub-cache: true
 
       - name: Restore signing key from Secrets
         env:
@@ -53,9 +79,21 @@ jobs:
           storeFile=upload-keystore.jks
           PROPS
 
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Cache native asset hooks
+        uses: actions/cache@v4
+        with:
+          # pdfium / sqlite3 的原生资源由 Dart build hooks 下载并编译；
+          # 不缓存的话每次构建都要重新拉二进制、跑一遍 hook。
+          path: |
+            .dart_tool/hooks_runner
+            build/native_assets
+          key: native-hooks-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pubspec.lock') }}
+
       - name: Build release APK
         run: |
-          flutter pub get
           # 只出 arm64-v8a 单包：Dart AOT 与 Gradle assemble 各只跑一遍，
           # 去掉第二个 ABI 后也不用按 ABI 拆包（单 ABI 拆包是空任务）。
           # 产物固定为 build/app/outputs/flutter-apk/app-release.apk。
@@ -69,6 +107,8 @@ jobs:
             --no-pub
 
       - name: Upload obfuscation symbols
+        # main 预热构建不需要保留符号表，避免每次预热都堆一份 artifact。
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
         uses: actions/upload-artifact@v4
         with:
           name: symbols

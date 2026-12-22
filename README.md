@@ -183,6 +183,7 @@ flutter build apk --release --target-platform android-arm64
 | 工作流 | 触发 | 产物 |
 |---|---|---|
 | `release.yml` | 推 `v*` 标签 / 手动 | 签名 APK（arm64-v8a 单包） |
+| `release.yml`（预热） | 推 `main`（Android 构建或 `pubspec.lock` 变更）/ 每周一定时 | 不发布，只刷新 main 分支缓存供标签发布命中 |
 | `pages.yml` | 推 `main`（docs 变更） | GitHub Pages 落地页 |
 
 签名材料（Android keystore）只从 GitHub Secrets 还原，不提交任何密钥。

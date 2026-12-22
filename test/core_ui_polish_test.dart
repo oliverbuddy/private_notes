@@ -167,6 +167,8 @@ void main() {
       expect(workflow, contains('--target-platform android-arm64'));
       expect(workflow, isNot(contains('android-arm,android-arm64')));
       expect(workflow, contains('cache: gradle'));
+      expect(workflow, contains('pub-cache: true'));
+      expect(workflow, contains('.dart_tool/hooks_runner'));
       expect(workflow, contains('app-release.apk'));
       expect(workflow, isNot(contains('2016 年前的老设备')));
       // 注释里会提到历史 --split-per-abi 来解释 versionCode 根因，
