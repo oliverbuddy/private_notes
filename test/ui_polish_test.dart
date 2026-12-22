@@ -84,12 +84,15 @@ void main() {
     await tester.tap(find.text('打开'));
     await tester.pumpAndSettle();
 
-    // 标题只留一处「已选 N」，不再和分组标题重复；未选数量在右对齐。
+    // 紧凑布局：标题行显示「标签 + 已选 N + 取消/完成」，
+    // 不再有分组标题、分隔线与底部按钮行。
     expect(find.text('标签'), findsOneWidget);
-    expect(find.text('已选标签'), findsNothing);
     expect(find.text('已选 1'), findsOneWidget);
-    expect(find.text('全部标签'), findsOneWidget);
-    expect(find.text('2'), findsOneWidget);
+    expect(find.text('取消'), findsOneWidget);
+    expect(find.text('完成'), findsOneWidget);
+    expect(find.text('已选标签'), findsNothing);
+    expect(find.text('全部标签'), findsNothing);
+    expect(find.byType(Divider), findsNothing);
 
     // 胶囊与添加按钮都是「连续圆角 + 0.5 描边」，不再是 4dp 直角小方块。
     final Iterable<ShapeDecoration> outlined =

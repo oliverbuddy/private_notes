@@ -7,19 +7,16 @@ import '../ui/pressable.dart';
 import '../ui/show_sheet.dart';
 import '../ui/tag_chip.dart';
 
-/// 详情页「编辑标签」弹层：输入框只负责**新增**，已选标签单独一栏
-/// 以彩色胶囊呈现（点一下取消），未选标签在「全部标签」里以中性胶囊
-/// 呈现（点一下选中）。
+/// 详情页「编辑标签」弹层：输入框只负责**新增**，已选标签与未选候选
+/// 共用同一片胶囊区 —— 已选带标签本色底 + ×（点一下取消），未选是中性
+/// 底 + 色点（点一下选中）。
 ///
 /// 之前已选标签会回填进输入框（`旅行, 想法`），用户要删一个标签得手动
-/// 删逗号和文字，既容易改坏又看不到候选（用户反馈）。后来改成候选区
-/// 全部混排，标签一多就得滚动着找已选项 —— 这里按主流做法分区：
-/// 已选在前、未选在后，互不打扰。
+/// 删逗号和文字，既容易改坏又看不到候选（用户反馈）。这里已选始终排在
+/// 最前面，未选跟在后面，互不打扰。
 ///
-/// 布局从「标题 + 独立加号按钮 + 双栏标题 + 底部按钮」收成一条清晰的
-/// 纵向节奏：标题 → 输入框（加号收进框内）→ 已选 N → 发丝线 →
-/// 全部标签 → 底部按钮。胶囊与按钮都用连续圆角 + 细描边，和设置页的
-/// 分组卡片同一套语言。
+/// 布局刻意压紧：标题行右侧直接放「取消 / 完成」，去掉分组标题、分隔线
+/// 与底部按钮行；输入框与「添加」合并成一行，胶囊区限高滚动。
 Future<String?> showTagEditorSheet({
   required BuildContext context,
   required String initialText,
@@ -98,7 +95,7 @@ class _TagEditorSheetState extends State<_TagEditorSheet> {
   Widget build(BuildContext context) {
     final AppColors colors = AppColors.of(context);
     final List<String> selected = _selected.toList(growable: false);
-    // 未选候选：已选的不再重复出现在下面，少滚动、也更清楚。
+    // 未选候选：已选的不再重复出现，少滚动、也更清楚。
     final List<String> available = widget.candidates
         .where((String tag) => !_selected.contains(tag))
         .toList(growable: false);
@@ -115,19 +112,41 @@ class _TagEditorSheetState extends State<_TagEditorSheet> {
         child: Padding(
           padding: const EdgeInsets.fromLTRB(
             AppSpace.page,
-            AppSpace.xs,
+            0,
             AppSpace.page,
-            AppSpace.lg,
+            AppSpace.md,
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
-              Text(
-                '标签',
-                style: AppText.sheetTitle.copyWith(color: colors.text),
+              Row(
+                children: <Widget>[
+                  Text(
+                    '标签',
+                    style: AppText.sheetTitle.copyWith(color: colors.text),
+                  ),
+                  if (selected.isNotEmpty) ...<Widget>[
+                    const SizedBox(width: AppSpace.sm),
+                    Text(
+                      '已选 ${selected.length}',
+                      style: AppText.meta.copyWith(color: colors.tertiary),
+                    ),
+                  ],
+                  const Spacer(),
+                  _HeaderAction(
+                    label: '取消',
+                    color: colors.secondary,
+                    onTap: () => Navigator.of(context).pop(),
+                  ),
+                  _HeaderAction(
+                    label: '完成',
+                    color: colors.accent,
+                    onTap: _submit,
+                  ),
+                ],
               ),
-              const SizedBox(height: AppSpace.md),
+              const SizedBox(height: AppSpace.sm),
               // 输入与「添加」收进同一个框：不再让一个 44 方形蓝按钮
               // 和输入框并排抢视觉，也避免两者高度差半像素。
               AppTextField(
@@ -171,97 +190,37 @@ class _TagEditorSheetState extends State<_TagEditorSheet> {
                 ),
               ),
               if (hasCandidates) ...<Widget>[
-                const SizedBox(height: AppSpace.lg),
-                // 内容区限高滚动：小屏 + 键盘弹出时不会把弹层撑出屏幕，
-                // 底部按钮始终可见（不再用候选区内部的嵌套滚动）。
+                const SizedBox(height: AppSpace.md),
+                // 胶囊区限高滚动：小屏 + 键盘弹出时不会把弹层撑出屏幕。
                 Flexible(
                   child: SingleChildScrollView(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                    child: Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
                       children: <Widget>[
-                        if (selected.isNotEmpty) ...<Widget>[
-                          _SectionLabel(
-                            label: '已选 ${selected.length}',
-                            colors: colors,
+                        for (final String tag in selected)
+                          TagCandidateChip(
+                            label: tag,
+                            selected: true,
+                            onTap: () => _toggle(tag),
                           ),
-                          const SizedBox(height: AppSpace.sm),
-                          Wrap(
-                            spacing: AppSpace.sm,
-                            runSpacing: AppSpace.sm,
-                            children: <Widget>[
-                              for (final String tag in selected)
-                                TagCandidateChip(
-                                  label: tag,
-                                  selected: true,
-                                  onTap: () => _toggle(tag),
-                                ),
-                            ],
+                        for (final String tag in available)
+                          TagCandidateChip(
+                            label: tag,
+                            selected: false,
+                            onTap: () => _toggle(tag),
                           ),
-                        ],
-                        if (available.isNotEmpty) ...<Widget>[
-                          if (selected.isNotEmpty) ...<Widget>[
-                            const SizedBox(height: AppSpace.lg),
-                            Divider(
-                              height: 0.5,
-                              thickness: 0.5,
-                              color: colors.divider,
-                            ),
-                            const SizedBox(height: AppSpace.lg),
-                          ],
-                          _SectionLabel(
-                            label: '全部标签',
-                            trailing: '${available.length}',
-                            colors: colors,
-                          ),
-                          const SizedBox(height: AppSpace.sm),
-                          Wrap(
-                            spacing: AppSpace.sm,
-                            runSpacing: AppSpace.sm,
-                            children: <Widget>[
-                              for (final String tag in available)
-                                TagCandidateChip(
-                                  label: tag,
-                                  selected: false,
-                                  onTap: () => _toggle(tag),
-                                ),
-                            ],
-                          ),
-                        ],
                       ],
                     ),
                   ),
                 ),
               ] else ...<Widget>[
-                const SizedBox(height: AppSpace.lg),
+                const SizedBox(height: AppSpace.md),
                 Text(
                   '还没有标签，输入后回车即可添加',
                   style: AppText.caption.copyWith(color: colors.tertiary),
                 ),
               ],
-              const SizedBox(height: AppSpace.xl),
-              Row(
-                children: <Widget>[
-                  Expanded(
-                    child: AppSheetButton(
-                      label: '取消',
-                      background: colors.surface2,
-                      foreground: colors.secondary,
-                      onTap: () => Navigator.of(context).pop(),
-                    ),
-                  ),
-                  const SizedBox(width: AppSpace.md),
-                  Expanded(
-                    child: AppSheetButton(
-                      // 语义是「把标签加到这条小记」，不是保存正文（正文自动保存）。
-                      label: '完成',
-                      background: colors.accent,
-                      foreground: colors.page,
-                      onTap: _submit,
-                    ),
-                  ),
-                ],
-              ),
             ],
           ),
         ),
@@ -270,39 +229,39 @@ class _TagEditorSheetState extends State<_TagEditorSheet> {
   }
 }
 
-/// 分组小标题：12 号中等字重 + 0.2 字距，右侧可带数量，
-/// 与设置页分组标题同一节奏，让「已选 / 全部」两栏看起来是两块内容。
-class _SectionLabel extends StatelessWidget {
-  const _SectionLabel({
+/// 标题行里的文字动作（取消 / 完成）：不再占一整行底部按钮。
+class _HeaderAction extends StatelessWidget {
+  const _HeaderAction({
     required this.label,
-    required this.colors,
-    this.trailing,
+    required this.color,
+    required this.onTap,
   });
 
   final String label;
-  final String? trailing;
-  final AppColors colors;
+  final Color color;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      children: <Widget>[
-        Expanded(
-          child: Text(
-            label,
-            style: AppText.caption.copyWith(
-              color: colors.secondary,
-              fontWeight: AppWeight.medium,
-              letterSpacing: 0.2,
-            ),
+    return AppPressable(
+      onTap: onTap,
+      pressedScale: 0.96,
+      pressedOpacity: 0.7,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpace.sm,
+          vertical: 6,
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: AppFontSize.body,
+            height: 1.2,
+            fontWeight: AppWeight.medium,
+            color: color,
           ),
         ),
-        if (trailing != null)
-          Text(
-            trailing!,
-            style: AppText.caption.copyWith(color: colors.tertiary),
-          ),
-      ],
+      ),
     );
   }
 }

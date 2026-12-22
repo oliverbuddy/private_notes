@@ -126,8 +126,8 @@ class _ActionRow<T> extends StatelessWidget {
         ? colors.danger
         : (action.selected ? colors.accent : colors.text);
     // 图标统一坐在 30dp 连续圆角徽底上：普通项中性淡底、选中项主色淡底、
-    // 危险项红淡底。危险项另有整行淡红描边卡（见下方）与上方分隔线，
-    // 和选中项（只有徽底 + 右侧对勾）区分开。
+    // 危险项红淡底。危险项只靠红色徽底 + 红色文字/图标警示，整行不再套
+    // 圆角红底；上方仍有分隔线把它和普通动作分开。
     final Color badgeColor = action.destructive
         ? colors.danger.withValues(alpha: 0.10)
         : (action.selected ? colors.accentBg : colors.surface2);
@@ -181,19 +181,7 @@ class _ActionRow<T> extends StatelessWidget {
     return AppPressable(
       onTap: () => Navigator.of(context).pop(action.value),
       pressedScale: 1,
-      child: action.destructive
-          // 删除整行收成一张淡红描边卡，和上面的普通动作明确分区。
-          ? Padding(
-              padding: const EdgeInsets.symmetric(horizontal: AppSpace.sm),
-              child: DecoratedBox(
-                decoration: ShapeDecoration(
-                  color: colors.danger.withValues(alpha: 0.06),
-                  shape: AppShape.outlined(AppRadius.pin, badgeBorder),
-                ),
-                child: row,
-              ),
-            )
-          : row,
+      child: row,
     );
   }
 }

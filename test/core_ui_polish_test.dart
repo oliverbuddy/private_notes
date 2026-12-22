@@ -148,10 +148,10 @@ void main() {
     ]) {
       expect(find.text(label), findsOneWidget);
     }
-    // 7 个图标徽底 + 1 张删除淡红描边卡 + 1 个描边取消按钮
-    // （见 destructive_action_style_test）。
-    expect(outlined(tester).length, 9);
-    // 7 项之间 6 条分隔线：删除项上方同样有分隔线，整行再收成描边卡。
+    // 7 个图标徽底 + 1 个描边取消按钮（删除项整行不套圆角红底，
+    // 见 destructive_action_style_test）。
+    expect(outlined(tester).length, 8);
+    // 7 项之间 6 条分隔线：删除项上方同样保留分隔线。
     expect(find.byType(Divider), findsNWidgets(6));
 
     await tester.tap(find.text('复制文本'));
