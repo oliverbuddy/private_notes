@@ -54,9 +54,10 @@ class AppIconButton extends StatelessWidget {
             width: backgroundSize,
             height: backgroundSize,
             decoration: selected
-                ? BoxDecoration(
+                ? ShapeDecoration(
                     color: colors.accentBg,
-                    shape: BoxShape.circle,
+                    // 36vp 选中底改连续圆角 + 发丝描边，和全站徽章同款曲线。
+                    shape: AppShape.outlined(AppRadius.pin, colors.hairline),
                   )
                 : null,
             child: Icon(icon, size: iconSize, color: foreground),

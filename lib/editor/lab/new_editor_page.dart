@@ -2958,7 +2958,13 @@ class _NewEditorPageState extends State<NewEditorPage>
             Column(
               children: <Widget>[
                 _buildHeader(colors, contentWidth),
-                Container(height: 0.5, color: colors.dividerStrong),
+                // 分隔线与顶栏、正文同一列宽：整屏硬线在宽屏上会甩到
+                // 内容区之外，读起来像两条不相干的界面。颜色收淡一档，
+                // 阅读进度线仍压在同一位置（见 _buildReadProgress）。
+                ContentFrame(
+                  maxWidth: contentWidth,
+                  child: Container(height: 0.5, color: colors.divider),
+                ),
                 Expanded(
                   // 工具条是浮层，会盖住正文底部。工具条可见时给视口
                   // 让出它的高度（含安全区），键盘弹出时正文就停在工具条
@@ -4630,6 +4636,7 @@ class _CodeBlockCard extends StatelessWidget {
             child: CustomPaint(
               painter: _CodeBlockCardPainter(
                 color: colors.surface2,
+                borderColor: colors.hairline,
               ),
             ),
           ),
@@ -4700,24 +4707,27 @@ class _CodeCopyButton extends StatelessWidget {
 }
 
 class _CodeBlockCardPainter extends CustomPainter {
-  const _CodeBlockCardPainter({required this.color});
+  const _CodeBlockCardPainter({
+    required this.color,
+    required this.borderColor,
+  });
 
   final Color color;
+  final Color borderColor;
 
   @override
   void paint(Canvas canvas, Size size) {
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Offset.zero & size,
-        const Radius.circular(AppRadius.block),
-      ),
-      Paint()..color = color,
-    );
+    final Rect rect = Offset.zero & size;
+    // 与列表摘要的代码块卡片同一条连续圆角 + 0.5dp 发丝描边；
+    // 用 ShapeBorder 的 path 而不是 drawRRect，squircle 才画得出来。
+    final ShapeBorder shape = AppShape.outlined(AppRadius.block, borderColor);
+    canvas.drawPath(shape.getOuterPath(rect), Paint()..color = color);
+    shape.paint(canvas, rect);
   }
 
   @override
   bool shouldRepaint(_CodeBlockCardPainter oldDelegate) =>
-      oldDelegate.color != color;
+      oldDelegate.color != color || oldDelegate.borderColor != borderColor;
 }
 
 /// 点击「已有光标」不再切换选择工具条。

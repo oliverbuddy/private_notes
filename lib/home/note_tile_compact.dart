@@ -148,7 +148,10 @@ class NoteTileCompact extends StatelessWidget {
               const SizedBox(width: 12),
               Text(
                 formatListTime(note.updated),
-                style: AppText.meta.copyWith(color: colors.secondary),
+                style: AppText.meta.copyWith(
+                  color: colors.secondary,
+                  fontWeight: AppWeight.medium,
+                ),
               ),
             ],
           ),

@@ -411,9 +411,12 @@ void _appendCodeBlock(
         horizontal: CodeBlockCardStyle.paddingHorizontal,
         vertical: CodeBlockCardStyle.paddingVertical,
       ),
-      decoration: BoxDecoration(
+      decoration: ShapeDecoration(
         color: colors.surface2,
-        borderRadius: BorderRadius.circular(AppRadius.block),
+        // 与详情页代码块共用同一条连续圆角 + 0.5dp 发丝描边：
+        // 列表和详情打开同一篇笔记时，代码块外壳不再一个直角圆角、
+        // 一个 squircle（见 _CodeBlockCardPainter）。
+        shape: AppShape.outlined(AppRadius.block, colors.hairline),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -505,12 +508,11 @@ class CodeLanguageBadge extends StatelessWidget {
     final AppColors colors = AppColors.of(context);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-      decoration: BoxDecoration(
+      decoration: ShapeDecoration(
         // 卡片本身是 surface2，标签用页面底色才「浮」得出来；光靠描边在
-        // 深色模式下几乎看不见。
+        // 深色模式下几乎看不见。曲线/描边与全站胶囊统一（squircle + 0.5dp）。
         color: colors.page,
-        borderRadius: BorderRadius.circular(AppRadius.chip),
-        border: Border.all(color: colors.chipBorder, width: 0.5),
+        shape: AppShape.outlined(AppRadius.chip, colors.chipBorder),
       ),
       child: Text(
         label,
@@ -617,13 +619,9 @@ List<InlineSpan> _inline(String text, TextStyle style, AppColors colors) {
         alignment: PlaceholderAlignment.middle,
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 0.5),
-          decoration: BoxDecoration(
+          decoration: ShapeDecoration(
             color: tone.background,
-            borderRadius: BorderRadius.circular(AppRadius.chip),
-            border: Border.all(
-              color: tone.border,
-              width: 0.5,
-            ),
+            shape: AppShape.outlined(AppRadius.chip, tone.border),
           ),
           child: Text(
             '#$tag',

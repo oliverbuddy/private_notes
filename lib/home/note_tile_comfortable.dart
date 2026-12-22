@@ -99,7 +99,10 @@ class NoteTileComfortable extends StatelessWidget {
       child: DecoratedBox(
         decoration: ShapeDecoration(
           color: colors.page,
-          shape: AppShape.continuous(AppRadius.card),
+          // 卡片浮在 pageAlt 上：阴影负责与底色分层，0.5dp 发丝线
+          // 负责在深色下把「亮一档的卡」边界收干净；两者缺一，
+          // 深色下卡片就糊进页面底。曲线与提示卡、备份页主卡同源。
+          shape: AppShape.outlined(AppRadius.card, colors.hairline),
           shadows: AppShadow.card,
         ),
         child: ClipPath(
@@ -539,9 +542,10 @@ class _SummaryMarkdown extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 4),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: BoxDecoration(
+      decoration: ShapeDecoration(
         color: colors.surface2,
-        borderRadius: BorderRadius.circular(AppRadius.block),
+        // 与详情页附件卡、代码块卡同一条连续圆角 + 发丝描边。
+        shape: AppShape.outlined(AppRadius.block, colors.hairline),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -846,8 +850,11 @@ class _MetaRow extends StatelessWidget {
         Text(
           formatListTime(note.updated),
           // 时间用 secondary：tertiary 在米底/深底上偏淡（12 号字对比不足），
-          // 与紧凑档保持一致。
-          style: AppText.meta.copyWith(color: colors.secondary),
+          // 与紧凑档保持一致。medium 让 12 号时间在 11 号标签旁边不显得发虚。
+          style: AppText.meta.copyWith(
+            color: colors.secondary,
+            fontWeight: AppWeight.medium,
+          ),
         ),
         if (visibleTags.isNotEmpty) ...<Widget>[
           const SizedBox(width: 10),

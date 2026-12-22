@@ -29,6 +29,9 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+          # 缓存 Gradle 依赖与 wrapper：runner 每次都是干净的，
+          # 不解缓存的话 Kotlin/AGP 插件与依赖要重新下载解析一遍。
+          cache: gradle
 
       - name: Set up Flutter (stable)
         uses: subosito/flutter-action@v2
@@ -53,16 +56,17 @@ jobs:
       - name: Build release APK
         run: |
           flutter pub get
-          # 按 ABI 拆包：合并包会把 Flutter 引擎和 Dart 产物各拷一份，
-          # 拆开后单个安装包更小（1.19.21 实测：arm64-v8a 13.7MB、armeabi-v7a 12.9MB）。
-          # 只打真机用得到的两种 ABI；x86_64 只剩模拟器需要，一并去掉。
+          # 只出 arm64-v8a 单包：Dart AOT 与 Gradle assemble 各只跑一遍，
+          # 去掉第二个 ABI 后也不用按 ABI 拆包（单 ABI 拆包是空任务）。
+          # 产物固定为 build/app/outputs/flutter-apk/app-release.apk。
+          # --no-pub：上一步已 pub get，构建阶段不再重复解析依赖。
           # 混淆 + 符号表外置：Dart 符号名改成短名，安装包再小约 5%；
           # 符号文件必须随构建产物保存，否则线上崩溃堆栈无法还原。
           flutter build apk --release \
-            --split-per-abi \
-            --target-platform android-arm,android-arm64 \
+            --target-platform android-arm64 \
             --obfuscate \
-            --split-debug-info=build/symbols
+            --split-debug-info=build/symbols \
+            --no-pub
 
       - name: Upload obfuscation symbols
         uses: actions/upload-artifact@v4
@@ -73,11 +77,9 @@ jobs:
       - name: Rename artifacts and checksums
         run: |
           VERSION=$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d+ -f1)
-          for ABI in arm64-v8a armeabi-v7a; do
-            APK="xiaoji-${VERSION}-android-${ABI}.apk"
-            cp "build/app/outputs/flutter-apk/app-${ABI}-release.apk" "$APK"
-            sha256sum "$APK" > "$APK.sha256"
-          done
+          APK="xiaoji-${VERSION}-android-arm64-v8a.apk"
+          cp "build/app/outputs/flutter-apk/app-release.apk" "$APK"
+          sha256sum "$APK" > "$APK.sha256"
 
       # 手动触发：构建产物挂在 workflow run 的 Artifacts 区供下载。
       - name: Upload artifact
@@ -99,8 +101,7 @@ jobs:
           {
             echo "### 下载与安装"
             echo
-            echo "- 按 CPU 架构拆分，安装包更小。绝大多数手机选 \`arm64-v8a\`；"
-            echo "  2016 年前的老设备选 \`armeabi-v7a\`。"
+            echo "- 仅提供 \`arm64-v8a\` 安装包：2019 年后的绝大多数安卓手机都适用；"
             echo "- 下载对应的 \`.apk\` 安装，Android 7.0 及以上。"
             echo "- 覆盖安装即可升级，笔记与设置保留，无需卸载旧版。"
             echo "- 同名 \`.sha256\` 是安装包校验值，可用 \`sha256sum\` 核对。"

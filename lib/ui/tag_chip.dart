@@ -29,14 +29,13 @@ class TagChip extends StatelessWidget {
       // 文字裁掉；这里让 chip 跟着字号长高，正常字号下观感不变。
       constraints: const BoxConstraints(minHeight: 18),
       padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-      decoration: BoxDecoration(
+      decoration: ShapeDecoration(
         color: isOverflow ? colors.accentBg : tone.background,
-        borderRadius: BorderRadius.circular(AppRadius.chip),
-        border: Border.all(
-          color: isOverflow
+        shape: AppShape.outlined(
+          AppRadius.chip,
+          isOverflow
               ? colors.chipBorder.withValues(alpha: 0.6)
               : tone.border,
-          width: 0.5,
         ),
       ),
       // 不能用 Container 的 alignment：它会让容器撑满父级约束，

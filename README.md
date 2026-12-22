@@ -66,7 +66,7 @@ Android 7.0+ · 非商业授权（商用需授权）
 
 | 平台 | 产物 | 说明 |
 |---|---|---|
-| Android | `xiaoji-<版本>-android-arm64-v8a.apk` | 绝大多数设备；2016 年前老设备选 `armeabi-v7a` |
+| Android | `xiaoji-<版本>-android-arm64-v8a.apk` | 仅提供 64 位包；2019 年后的绝大多数安卓手机适用 |
 | 校验 | 同名 `.sha256` | `shasum -a 256 -c` 核对 |
 
 **Android**：允许「安装未知来源应用」，覆盖安装即可升级；自动更新可在
@@ -118,6 +118,13 @@ pinned: true
 - **原生通道**：`xiaoji/native`（Android Kotlin）：流式 zip 打包/解压、AES-256-GCM、PBKDF2、Keystore、系统身份验证、截屏保护与 SAF 目录写入。
 - **设计 token**：圆角走 `AppRadius`（block 8 / card 16 / button 20 / chip 4 / thumb 8 / search 18 / fab 20 / pill 999），大面容器统一 `AppShape` 连续圆角，0.5dp 细描边用 `AppColors.hairline`；字号统一 `AppFontSize`，不散落魔法值。
 
+## 1.35.0 更新
+
+- **打包收敛**：只出 `arm64-v8a` 单包，去掉第二 ABI 的 Dart AOT 与 Gradle 构建、不再按 ABI 拆包；CI 加 Gradle 缓存，Gradle 开启并行与构建缓存，并剔除第三方库残留的 v7a `.so`。README、落地页与 Release 说明不再引导老设备包。
+- **首页列表与详情细节**：提示卡、笔记卡、图标选中底、工具条激活底、动作菜单图标统一连续圆角 + 0.5dp 发丝描边；详情顶栏分隔线改为与正文同列宽，紧凑档分隔线左右收进页边距，时间字重提到 medium。
+- **两处 Markdown 一致性**：代码块卡片、语言徽章、表格外框、附件卡、标签胶囊共用同一套 squircle + 描边 token；详情代码块背景改用同一 `ShapeBorder` 绘制，不再一边 `drawRRect`、一边 `BoxDecoration`。
+- **详情快捷菜单**：图标加淡色徽底，删除项与常规动作分组并收成淡红描边卡，取消按钮补发丝描边；7 项动作集合与分发逻辑一行未改。
+
 ## 1.34.0 更新
 
 纯视觉打磨，交互逻辑与数据结构一行未改。
@@ -142,18 +149,17 @@ flutter test             # 全量测试
 flutter run -d android   # 连接的 Android 设备
 ```
 
-构建：
+构建（只出 arm64-v8a 单包）：
 
 ```bash
-flutter build apk --release --split-per-abi \
-  --target-platform android-arm,android-arm64
+flutter build apk --release --target-platform android-arm64
 ```
 
 发布流程（在 GitHub Actions 完成）：
 
 | 工作流 | 触发 | 产物 |
 |---|---|---|
-| `release.yml` | 推 `v*` 标签 / 手动 | 签名 APK（按 ABI 拆包） |
+| `release.yml` | 推 `v*` 标签 / 手动 | 签名 APK（arm64-v8a 单包） |
 | `pages.yml` | 推 `main`（docs 变更） | GitHub Pages 落地页 |
 
 签名材料（Android keystore）只从 GitHub Secrets 还原，不提交任何密钥。

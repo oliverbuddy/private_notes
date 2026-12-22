@@ -62,10 +62,11 @@ android {
 
     packaging {
         jniLibs {
-            // release 不带 x86_64 的 Flutter 引擎，第三方库残留的
-            // lib/x86_64/libdartjni.so 一起剔掉，避免 APK 声明「支持 x86_64」
-            // 实际装上去却缺引擎。
+            // release 不带 x86_64 / armeabi-v7a 的 Flutter 引擎，第三方库
+            // 残留的 lib/x86_64/libdartjni.so 等一起剔掉，避免 APK 声明
+            // 「支持这些 ABI」实际装上去却缺引擎。只出 arm64-v8a 单包。
             excludes += "lib/x86_64/**"
+            excludes += "lib/armeabi-v7a/**"
             // 压缩 native 库：AGP 默认把 .so 原样存进 APK（31 MB 的包里约
             // 30 MB 都是 libflutter / libapp / libpdfium / libsqlite3），
             // 改成 deflate 后下载体积大约减半。代价是安装时解压到应用目录，
@@ -92,8 +93,8 @@ android {
                 signingConfigs.getByName("debug")
             }
             // 注意：Flutter Gradle 插件会在自己的阶段覆盖这里的 abiFilters，
-            // 所以「去掉 x86_64」不在这里做，而是由构建命令的
-            // `--target-platform android-arm,android-arm64` 控制
+            // 所以「只保留 arm64-v8a」不在这里做，而是由构建命令的
+            // `--target-platform android-arm64` 控制
             // （见 .github/workflows/release.yml 与 README）。
         }
     }

@@ -814,9 +814,10 @@ class _TextToolButton extends StatelessWidget {
             height: 36,
             alignment: Alignment.center,
             decoration: selected
-                ? BoxDecoration(
+                ? ShapeDecoration(
                     color: colors.accentBg,
-                    shape: BoxShape.circle,
+                    // 36vp 激活底改连续圆角 + 发丝描边，与全站徽章同款曲线。
+                    shape: AppShape.outlined(AppRadius.pin, colors.hairline),
                   )
                 : null,
             child: showClose
@@ -874,9 +875,10 @@ class _ToolButton extends StatelessWidget {
             height: 36,
             alignment: Alignment.center,
             decoration: selected
-                ? BoxDecoration(
+                ? ShapeDecoration(
                     color: colors.accentBg,
-                    shape: BoxShape.circle,
+                    // 36vp 激活底改连续圆角 + 发丝描边，与全站徽章同款曲线。
+                    shape: AppShape.outlined(AppRadius.pin, colors.hairline),
                   )
                 : null,
             child: Icon(

@@ -57,21 +57,27 @@ class NoteTablePreview extends StatelessWidget {
       leadingDistribution: TextLeadingDistribution.even,
       color: colors.text,
     );
-    // 与详情页表格同一套外框：描边画在裁剪层外面 + 内容内缩 1px 再圆角
-    // 裁剪。Container 的 clipBehavior 会把 ClipPath 包在 DecoratedBox
-    // 内部，描边和裁剪边界重合，单元格背景会把描边整条压掉（实测
-    // 看起来「没有边框、没有圆角」）。
+    // 描边画在裁剪层外面 + 内容内缩 1px 再裁剪，单元格背景
+    // 才不会把描边整条压掉（实测看起来「没有边框、没有圆角」）。
     return ConstrainedBox(
       constraints: BoxConstraints(maxWidth: maxWidth),
       child: DecoratedBox(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(AppRadius.block),
-          border: Border.all(color: colors.dividerStrong, width: 1),
+        decoration: ShapeDecoration(
+          // 1dp 外框用连续圆角，和详情页表格的细线网格属于同一套语言；
+          // 描边画在裁剪层外面 + 内容内缩 1px 再裁剪，单元格背景
+          // 才不会把描边整条压掉（实测看起来「没有边框、没有圆角」）。
+          shape: AppShape.outlined(
+            AppRadius.block,
+            colors.dividerStrong,
+            width: 1,
+          ),
         ),
         child: Padding(
           padding: const EdgeInsets.all(1),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(AppRadius.block - 1),
+          child: ClipPath(
+            clipper: ShapeBorderClipper(
+              shape: AppShape.continuous(AppRadius.block - 1),
+            ),
             child: LayoutBuilder(
               builder: (BuildContext context, BoxConstraints constraints) {
                 final double available = constraints.hasBoundedWidth

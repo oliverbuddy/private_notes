@@ -1051,12 +1051,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       ),
       child: Material(
         color: colors.page,
-        borderRadius: BorderRadius.circular(AppRadius.card),
+        shape: AppShape.continuous(AppRadius.card),
         clipBehavior: Clip.antiAlias,
         child: Container(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(AppRadius.card),
-            border: Border.all(color: colors.chipBorder, width: 0.5),
+          decoration: ShapeDecoration(
+            shape: AppShape.outlined(AppRadius.card, colors.hairline),
           ),
           padding: const EdgeInsets.fromLTRB(14, 8, 6, 6),
           child: Column(
@@ -1262,7 +1261,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               tile,
               if (noteIndex != notes.length - 1)
                 Padding(
-                  padding: EdgeInsets.only(left: _pageInset),
+                  // 分隔线左右都收进页边距：与文字左缘对齐、右侧不顶到
+                  // 屏幕边，紧凑档的「纯底单行」才像一份整齐的清单。
+                  padding: EdgeInsets.symmetric(horizontal: _pageInset),
                   child: Container(height: 0.5, color: separator),
                 ),
             ],
