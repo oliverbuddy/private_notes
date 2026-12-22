@@ -85,7 +85,7 @@ void main() {
     expect(await assets.exists(), isFalse);
   });
 
-  test('备份之外的本地笔记与附件不受影响', () async {
+  test('整库快照：备份之外的本地笔记与附件会被移除', () async {
     await store.saveNote(_note('keep', body: '本地新笔记'));
     final Directory keepAssets = store.assetDirectoryOf('keep');
     await keepAssets.create(recursive: true);
@@ -95,16 +95,21 @@ void main() {
     final Uint8List bytes = _zip(<String, List<int>>{
       'notes/2026-11/a.md': utf8Bytes(_note('a', body: '备份里的笔记').encode()),
     });
-    await store.backup.restoreFromZip(bytes);
+    final (int restored, int skipped) =
+        await store.backup.restoreFromZip(bytes);
 
-    expect(await keepImage.exists(), isTrue);
+    expect(restored, 1);
+    expect(skipped, 0);
+    expect(await keepImage.exists(), isFalse, reason: '整库替换不保留备份外的附件');
+    expect(await keepAssets.exists(), isFalse);
     expect(
-      (await store.loadNotes()).map((Note note) => note.id),
-      containsAll(<String>['a', 'keep']),
+      (await store.loadNotes()).map((Note note) => note.id).toList(),
+      <String>['a'],
+      reason: '整库替换后只剩备份里的笔记，本地新笔记可从恢复前快照找回',
     );
   });
 
-  test('只有附件没有正文的异常包：只合并，不删本地文件', () async {
+  test('只有附件没有正文的异常包：不提交，本地数据保持原样', () async {
     await store.saveNote(_note('c', body: '正文'));
     final Directory assets = store.assetDirectoryOf('c');
     await assets.create(recursive: true);
@@ -114,14 +119,17 @@ void main() {
     final Uint8List bytes = _zip(<String, List<int>>{
       'assets/c/from-backup.png': <int>[2, 2],
     });
-    final (int restored, _) = await store.backup.restoreFromZip(bytes);
+    final (int restored, int skipped) = await store.backup.restoreFromZip(bytes);
 
     expect(restored, 0);
+    expect(skipped, 0);
     expect(await local.exists(), isTrue);
     expect(
       await File(p.join(assets.path, 'from-backup.png')).exists(),
-      isTrue,
+      isFalse,
+      reason: '空包不能触发整库替换，也不能把附件偷渡进来',
     );
+    expect((await store.loadNotes()).single.body, '正文');
   });
 }
 

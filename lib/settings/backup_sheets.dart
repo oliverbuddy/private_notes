@@ -99,6 +99,7 @@ Future<BackupAction?> showBackupMenu(
   required String folderLabel,
   required String lastBackupLabel,
   Future<int>? backupBytes,
+  int lockedCount = 0,
 }) {
   return showXiaojiSheet<BackupAction>(
     context: context,
@@ -117,17 +118,20 @@ Future<BackupAction?> showBackupMenu(
 
       return SafeArea(
         top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 6, 20, 2),
-              child: Text(
-                '备份与恢复',
-                style: AppText.sheetTitle.copyWith(color: colors.text),
+        // 锁定提示 + 全部动作在矮屏上会超过一屏：允许滚动，底部按钮
+        // 不被裁掉（内容未超高时 SingleChildScrollView 仍按内容高度收缩）。
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 6, 20, 2),
+                child: Text(
+                  '备份与恢复',
+                  style: AppText.sheetTitle.copyWith(color: colors.text),
+                ),
               ),
-            ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 4, 20, 8),
               child: Text(
@@ -169,6 +173,32 @@ Future<BackupAction?> showBackupMenu(
                 onChanged: () =>
                     Navigator.of(sheetContext).pop(BackupAction.toggleEncrypt),
               ),
+            if (lockedCount > 0)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 2, 20, 8),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Icon(
+                      Icons.lock_outline_rounded,
+                      size: AppIcon.chip,
+                      color: colors.secondary,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '有 $lockedCount 篇锁定笔记：外置自动备份与默认导出不含它们；'
+                        '应用内备份只含密文，卸载后无法解密。',
+                        style: TextStyle(
+                          fontSize: AppFontSize.meta,
+                          height: 1.5,
+                          color: colors.tertiary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             _Hairline(colors: colors),
             // 附件会完整进备份（恢复是附件目录整体替换，不能排除）：给出
             // 预计包体积，用户才知道备份为什么大、为什么提示空间不足。
@@ -197,7 +227,7 @@ Future<BackupAction?> showBackupMenu(
             _ActionRow(
               icon: Icons.restore_rounded,
               label: '从备份恢复',
-              subtitle: '选一份备份或 zip，覆盖同名笔记',
+              subtitle: '选一份备份或 zip，整体恢复到备份时',
               onTap: () => Navigator.of(sheetContext).pop(BackupAction.restore),
             ),
             _ActionRow(
@@ -207,8 +237,9 @@ Future<BackupAction?> showBackupMenu(
               onTap: () =>
                   Navigator.of(sheetContext).pop(BackupAction.importMarkdown),
             ),
-            const SizedBox(height: 8),
-          ],
+              const SizedBox(height: 8),
+            ],
+          ),
         ),
       );
     },
@@ -229,21 +260,24 @@ Future<String?> showRestoreSourceMenu(
       final AppColors colors = AppColors.of(sheetContext);
       return SafeArea(
         top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 6, 20, 2),
-              child: Text(
-                '从备份恢复',
-                style: AppText.sheetTitle.copyWith(color: colors.text),
+        // 应用内备份最多 8 份（auto 2 + manual 3 + pre-restore 3），
+        // 矮屏上必须可滚动，否则「从 zip 文件选择」会被挤出屏幕。
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 6, 20, 2),
+                child: Text(
+                  '从备份恢复',
+                  style: AppText.sheetTitle.copyWith(color: colors.text),
+                ),
               ),
-            ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 4, 20, 12),
               child: Text(
-                '同一条笔记以备份为准，其它笔记保留；恢复前自动留快照。'
+                '整库替换为备份里的笔记与附件；当前数据会先自动留一份快照。'
                 // 应用内备份会占手机存储：直接给出总占用，用户才知道
                 // 为什么「存储空间」里少了一截，也才知道有旧备份可清。
                 '${backups.isEmpty ? '' : '\n应用内 ${backups.length} 份 · 共 '
@@ -280,8 +314,9 @@ Future<String?> showRestoreSourceMenu(
               onTap: () =>
                   Navigator.of(sheetContext).pop(pickBackupFileSentinel),
             ),
-            const SizedBox(height: 8),
-          ],
+              const SizedBox(height: 8),
+            ],
+          ),
         ),
       );
     },

@@ -113,8 +113,10 @@ void main() {
     );
   });
 
-  test('frontmatter 的 id 带路径穿越时整条拒绝，不写到笔记目录外', () async {
+  test('frontmatter 的 id 带路径穿越时整包取消，不写到笔记目录外', () async {
     // 恢复包来自外部文件（用户可选任意 zip），frontmatter 视为不可信输入。
+    // 整库恢复不做“跳过坏文件继续替换”：只要有一篇解析失败就整次取消，
+    // 否则当前库会被一份不完整的备份整体替换。
     const String evil = '---\n'
         'id: ../../escaped\n'
         'created: 2026-11-02T10:00:00\n'
@@ -126,9 +128,10 @@ void main() {
       ..addFile(ArchiveFile('evil.md', bytes.length, bytes));
     final zip = Uint8List.fromList(ZipEncoder().encode(archive));
 
-    final (restored, skipped) = await store.backup.restoreFromZip(zip);
-    expect(restored, 0, reason: '危险 id 的笔记必须整条丢弃');
-    expect(skipped, 1);
+    await expectLater(
+      store.backup.restoreFromZip(zip),
+      throwsA(isA<BackupCorruptException>()),
+    );
     expect(
       File('${store.notesDir.path}/escaped.md').existsSync(),
       isFalse,

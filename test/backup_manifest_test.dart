@@ -97,7 +97,7 @@ void main() {
     expect(summary.createdAt, isNull);
     expect(summary.noteCount, 1);
     expect(summary.assetCount, 1);
-    expect(summary.label, '1 篇 · 1 张图');
+    expect(summary.label, '1 篇 · 1 个附件');
   });
 
   test('导出 manifest：加密标记与真实条目数一致', () async {
@@ -168,7 +168,7 @@ void main() {
       assetCount: 2,
     );
     expect(bad.hasManifest, isFalse);
-    expect(bad.label, '3 篇 · 2 张图');
+    expect(bad.label, '3 篇 · 2 个附件');
 
     final BackupSummary parsed = BackupSummary.fromManifest(
       jsonEncode(<String, Object?>{
@@ -181,6 +181,6 @@ void main() {
       assetCount: 0,
     );
     expect(parsed.hasManifest, isTrue);
-    expect(parsed.label, startsWith('2026-11-13 · 32 篇 · 48 张图'));
+    expect(parsed.label, startsWith('2026-11-13 · 32 篇 · 48 个附件'));
   });
 }

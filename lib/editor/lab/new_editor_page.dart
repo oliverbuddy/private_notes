@@ -35,7 +35,6 @@ import '../../util/media_saver.dart';
 import '../../util/attachment_viewer.dart';
 import '../markdown_toolbar.dart';
 import '../markdown_view.dart';
-import '../markdown_syntax_sheet.dart';
 import '../note_image_share.dart';
 import '../note_markdown_share.dart';
 import '../link_editor_sheet.dart';
@@ -199,7 +198,7 @@ class _NewEditorPageState extends State<NewEditorPage>
   /// 大纲重算防抖：长文连续输入时，避免每个按键都遍历全文。
   Timer? _outlineDebounce;
 
-  /// 最近一次有效选区。打开 Aa/插入面板会让编辑器失焦、选区被清空，
+  /// 最近一次有效选区。打开 Aa/附件面板会让编辑器失焦、选区被清空，
   /// 面板里的命令随后就找不到操作对象（实测点 H2 只有面板关闭、标题没变）。
   /// 这里留一份快照，面板关闭后先恢复选区再执行命令。
   DocumentSelection? _lastSelection;
@@ -1407,7 +1406,7 @@ class _NewEditorPageState extends State<NewEditorPage>
 
   /// 工具条子菜单开关（受控模式，严格对齐语雀）。
   ///
-  /// 点 Aa / 插入 / 加号：先收起输入法，面板在工具条**下方**（原键盘
+  /// 点 Aa / 加号：先收起输入法，面板在工具条**下方**（原键盘
   /// 区域）展开；工具条本身位置不动。再点「×」收起，键盘原位回来。
   void _togglePanel(MarkdownToolbarPanel next) {
     if (next == _panel) {
@@ -1649,7 +1648,7 @@ class _NewEditorPageState extends State<NewEditorPage>
     );
   }
 
-  /// 恢复编辑态选区。底部面板（Aa / 插入）打开时编辑器会失焦、
+  /// 恢复编辑态选区。底部面板（Aa / 附件）打开时编辑器会失焦、
   /// composer 选区被清空；面板关闭后先恢复快照选区，命令才能作用到
   /// 用户打开面板前的光标位置，而不是静默 no-op。
   void _restoreEditingSelection() {
@@ -1900,6 +1899,24 @@ class _NewEditorPageState extends State<NewEditorPage>
     if (action == null || !mounted) {
       return;
     }
+    // 「分享与导出」是二级菜单：四个导出动作收在这里，一级菜单保持 ≤6 项。
+    if (action == 'share') {
+      final String? picked = await showXiaojiActionSheet<String>(
+        context: context,
+        title: '分享与导出',
+        actions: buildShareExportActions(_currentNote),
+      );
+      if (picked == null || !mounted) {
+        return;
+      }
+      await _runNoteMenuAction(picked);
+      return;
+    }
+    await _runNoteMenuAction(action);
+  }
+
+  /// 详情页「更多」菜单（含「分享与导出」二级菜单）的动作分发。
+  Future<void> _runNoteMenuAction(String action) async {
     switch (action) {
       case 'pin':
         await _togglePin();
@@ -1909,9 +1926,6 @@ class _NewEditorPageState extends State<NewEditorPage>
         break;
       case 'source':
         await _showMarkdownSource();
-        break;
-      case 'syntax':
-        await showMarkdownSyntaxSheet(context);
         break;
       case 'shareImage':
         await _shareAsImage();
@@ -2110,13 +2124,18 @@ class _NewEditorPageState extends State<NewEditorPage>
   }
 
   Future<void> _copyBody() async {
-    await Clipboard.setData(
-      ClipboardData(text: serializeDocumentToXiaojiMarkdown(_document)),
-    );
+    // 「复制文本」给的是纯文本（不含 Markdown 记号）；要 Markdown 源码
+    // 走「查看 Markdown」弹层里的复制。与字数统计共用同一套取文逻辑。
+    final String plain = _documentPlainText().trimRight();
+    if (plain.isEmpty) {
+      _showHint('空白笔记没有可复制的文本');
+      return;
+    }
+    await Clipboard.setData(ClipboardData(text: plain));
     // 应用内复制后剪贴板变了：重新探测，「粘贴」胶囊随之出现。
     await _peekClipboard();
     if (mounted) {
-      showSnack(context, message: '已复制到剪贴板');
+      showSnack(context, message: '已复制文本');
     }
   }
 
@@ -3254,7 +3273,7 @@ class _NewEditorPageState extends State<NewEditorPage>
     );
   }
 
-  /// 面板内容（Aa / 插入 / 附件）。
+  /// 面板内容（Aa / 附件）。
   Widget _buildPanelContent() {
     return ValueListenableBuilder<Set<MarkdownCommand>>(
       valueListenable: _activeCommands,
@@ -3270,15 +3289,6 @@ class _NewEditorPageState extends State<NewEditorPage>
               active: active,
               showTopDivider: false,
               onPick: _runPanelCommand,
-            ),
-          MarkdownToolbarPanel.insert => MarkdownInsertPanel(
-              active: active,
-              showTopDivider: false,
-              onPick: (MarkdownCommand command) {
-                // 插入是一次性动作：收面板、回键盘，再执行。
-                _closePanel(showKeyboard: true);
-                _runToolbarCommand(command);
-              },
             ),
           MarkdownToolbarPanel.attach => MarkdownAttachPanel(
               showTopDivider: false,

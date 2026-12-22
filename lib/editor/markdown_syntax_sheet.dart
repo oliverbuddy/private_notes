@@ -36,7 +36,7 @@ const List<_SyntaxEntry> _blockEntries = <_SyntaxEntry>[
 
 const List<_SyntaxEntry> _inlineEntries = <_SyntaxEntry>[
   _SyntaxEntry('**加粗**', '加粗'),
-  _SyntaxEntry('*斜体*', '斜体'),
+  _SyntaxEntry('*斜体*', '斜体（仅兼容旧笔记，工具条不提供入口）'),
   _SyntaxEntry('~~删除线~~', '删除线'),
   _SyntaxEntry('`行内码`', '行内代码，等宽字体'),
   _SyntaxEntry('==高亮==', '高亮底色（小记扩展）'),

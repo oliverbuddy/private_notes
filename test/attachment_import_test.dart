@@ -298,7 +298,7 @@ void main() {
       expect(manual.existsSync(), isTrue, reason: '手动备份是用户主动留的，不参与轮换');
     });
 
-    test('备份体积只统计正文与附件，排除备份、临时、版本目录', () async {
+    test('备份体积只统计正文与附件，排除备份、临时、版本目录与 settings.json', () async {
       final NoteStore store = await open();
       await File('${store.notesDir.path}/2026/11/a.md').create(recursive: true);
       await File('${store.notesDir.path}/2026/11/a.md').writeAsString('12345');
@@ -308,9 +308,10 @@ void main() {
       Directory('${store.root.path}/tmp').createSync(recursive: true);
       await File('${store.root.path}/tmp/export.zip').writeAsString('x' * 300);
       await File('${store.notesDir.path}/2026/11/b.md.3.tmp').writeAsString('x' * 100);
+      // settings.json 不进入应用内备份，也不计入备份体积与「数据是否变化」。
       await store.settingsFile.writeAsString('{}');
 
-      expect(await store.backup.backupSourceBytes(), 5 + 10 + 2);
+      expect(await store.backup.backupSourceBytes(), 5 + 10);
     });
   });
 

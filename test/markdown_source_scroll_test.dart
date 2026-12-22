@@ -64,6 +64,9 @@ void main() {
 
     await tester.tap(find.byIcon(Icons.more_horiz_rounded));
     await tester.pumpAndSettle();
+    // 导出类动作在「分享与导出」二级菜单里。
+    await tester.tap(find.text('分享与导出'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('查看 Markdown'));
     await tester.pumpAndSettle();
 

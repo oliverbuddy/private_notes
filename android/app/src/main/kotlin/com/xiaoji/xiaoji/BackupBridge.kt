@@ -364,10 +364,12 @@ internal class BackupBridge(private val activity: Activity) {
                 while (entry != null) {
                     val name = entry.name.replace('\\', '/')
                     val lower = name.lowercase()
-                    if (name == "manifest.json" &&
-                        entry.size in 0..MAX_MANIFEST_BYTES
-                    ) {
-                        manifest = input.readBytes().toString(Charsets.UTF_8)
+                    if (name == "manifest.json") {
+                        // 不能用 entry.size 预判：deflate 条目在 ZipInputStream
+                        // 里读到 local header 时 size 常为 -1（真实长度写在
+                        // data descriptor 里），会把每份新备份都误判成无摘要。
+                        // 直接限量读取，超过上限视为异常包。
+                        manifest = readManifest(input)
                     } else if (lower.endsWith(".md") &&
                         !lower.endsWith(".tmp") &&
                         !name.contains("..") &&
@@ -391,6 +393,21 @@ internal class BackupBridge(private val activity: Activity) {
         } catch (e: Exception) {
             result.error("inspect_failed", e.message ?: "读取备份信息失败", null)
         }
+    }
+
+    /** 限量读取 manifest.json；超过 [MAX_MANIFEST_BYTES] 返回 null。 */
+    private fun readManifest(input: ZipInputStream): String? {
+        val out = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(4096)
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            if (out.size() + read > MAX_MANIFEST_BYTES) {
+                return null
+            }
+            out.write(buffer, 0, read)
+        }
+        return out.toByteArray().toString(Charsets.UTF_8)
     }
 
     // -------------------------------------------------------------------------

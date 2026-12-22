@@ -160,10 +160,11 @@ class SearchIndex {
 
   /// 全量对账：索引与磁盘笔记保持一致的唯一入口。
   ///
-  /// 只重建 `updated` 变化的条目。锁定笔记的正文不进索引，但会用
-  /// frontmatter 里的明文标题 + 标签建条目 —— 用户要能靠标题找到它，
-  /// 正文内容仍然搜不出来。
-  void reconcile(List<Note> notes) {
+  /// 只重建 `updated` 变化的条目；[force] 为 true 时全部重建（整库恢复
+  /// 可能把同 id、同 updated 但正文不同的笔记换回来，增量对账会漏掉）。
+  /// 锁定笔记的正文不进索引，但会用 frontmatter 里的明文标题 + 标签建
+  /// 条目 —— 用户要能靠标题找到它，正文内容仍然搜不出来。
+  void reconcile(List<Note> notes, {bool force = false}) {
     final Map<String, String> indexed = <String, String>{};
     for (final Row row in _db.select('SELECT id, updated FROM notes_meta')) {
       indexed[row['id'] as String] = row['updated'] as String;
@@ -174,7 +175,7 @@ class SearchIndex {
       for (final Note note in notes) {
         live.add(note.id);
         final String stamp = note.updated.toIso8601String();
-        if (indexed[note.id] == stamp) {
+        if (!force && indexed[note.id] == stamp) {
           continue;
         }
         _insert(note, stamp);

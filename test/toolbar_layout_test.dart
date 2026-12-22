@@ -86,6 +86,7 @@ void main() {
         '链接',
         '分隔线',
         '代码块',
+        '表格',
         '缩进',
         '减少缩进',
       ]) {
@@ -100,7 +101,7 @@ void main() {
     });
   }
 
-  testWidgets('插入面板 320dp + 1.3 字号不溢出', (WidgetTester tester) async {
+  testWidgets('附件面板 320dp + 1.3 字号不溢出', (WidgetTester tester) async {
     await _pump(
       tester,
       MarkdownAttachPanel(onPick: (_) {}),

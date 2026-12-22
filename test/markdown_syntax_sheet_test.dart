@@ -3,7 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:xiaoji/editor/markdown_syntax_sheet.dart';
 import 'package:xiaoji/theme/app_theme.dart';
 
-/// Markdown 语法速查弹层：入口在详情页「更多」里。
+/// Markdown 语法速查弹层：入口在「设置 › 关于 › Markdown 语法速查」。
+/// （以前挂在详情页「更多」菜单里，属于全局帮助而非笔记操作，已移出。）
 ///
 /// 这里只验证「能打开、关键写法都在、窄屏不溢出」——文案本身随时会调，
 /// 逐字断言会把排版改动变成测试噪音。

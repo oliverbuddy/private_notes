@@ -60,6 +60,9 @@ class NoteStore {
   }) async {
     final store = NoteStore._(directory);
     store._cacheDirectory = cacheDirectory;
+    // 上次恢复若在目录切换中途被系统杀掉，先按日志回滚到恢复前状态，
+    // 再补建目录；顺序反了会把空目录当成“当前数据”，回滚就找不到旧目录了。
+    await BackupService.recoverInterruptedRestore(directory);
     await store.ensureDirectories();
     await store._migrateLegacyTrash();
     return store;
@@ -97,12 +100,19 @@ class NoteStore {
     await backupsDir.create(recursive: true);
   }
 
-  /// 笔记的落盘路径。按年月分目录，避免单目录塞几千个文件后 iOS 上变慢。
-  String pathFor(Note note) {
+  /// 笔记相对 `notes/` 的落盘路径（`<年>/<月>/<id>.md`）。
+  ///
+  /// 备份恢复先在暂存目录按同一路径排好整棵树，再整体切换；两边共用
+  /// 这个方法，避免恢复后的笔记落到与日常保存不同的位置。
+  String relativeNotePath(Note note) {
     final created = note.created.toLocal();
     final month = created.month.toString().padLeft(2, '0');
-    return p.join(notesDir.path, '${created.year}', month, '${note.id}.md');
+    return p.join('${created.year}', month, '${note.id}.md');
   }
+
+  /// 笔记的落盘路径。按年月分目录，避免单目录塞几千个文件后 iOS 上变慢。
+  String pathFor(Note note) =>
+      p.join(notesDir.path, relativeNotePath(note));
 
   /// 把 markdown 里的相对路径（`assets/<id>/1.jpg`）还原成绝对路径。
   String absoluteAssetPath(String relativePath) {
@@ -209,25 +219,7 @@ class NoteStore {
   Future<void> saveNote(Note note, {bool keepHistory = true}) async {
     // 锁定笔记：正文在落盘前加密成信封。
     // 恢复备份时 body 已经是信封（以 XIAOJI-LOCK-1: 开头），不能再加一层。
-    Note toWrite = note;
-    if (note.locked && !note.body.startsWith(Note.lockEnvelopePrefix)) {
-      if (note.body.isEmpty) {
-        // 锁定笔记在内存里正文是空串（见 [loadNotes]）：改置顶/标签时
-        // 不能拿空正文去覆盖磁盘上已有的密文，否则正文就丢了。
-        final existing = await readLockedEnvelope(note.id);
-        if (existing != null) {
-          toWrite = note.copyWith(body: '${Note.lockEnvelopePrefix}$existing');
-        } else {
-          final sealed = await _security.sealText('');
-          toWrite = note.copyWith(body: '${Note.lockEnvelopePrefix}$sealed');
-        }
-      } else {
-        final sealed = await _security.sealText(note.body);
-        toWrite = note.copyWith(
-          body: '${Note.lockEnvelopePrefix}$sealed',
-        );
-      }
-    }
+    final Note toWrite = await prepareNoteForDisk(note);
     final target = File(pathFor(toWrite));
     await target.parent.create(recursive: true);
     // 覆盖前给旧内容留一版：版本是「保存前的原始字节」，锁定笔记即密文。
@@ -249,6 +241,27 @@ class NoteStore {
     final tmp = File('${target.path}.${_tmpSeq++}.tmp');
     await tmp.writeAsString(toWrite.encode(), flush: true);
     await tmp.rename(target.path);
+  }
+
+  /// 把一条笔记整理成“可直接写盘”的形态：锁定笔记补上密文信封。
+  ///
+  /// 日常保存与备份恢复的暂存写入共用这一处，保证两边加密口径一致。
+  /// 内存里正文为空串的锁定笔记（见 [loadNotes]）沿用磁盘上已有的密文；
+  /// 已有信封（恢复备份）则原样保留，不重复加密。
+  Future<Note> prepareNoteForDisk(Note note) async {
+    if (!note.locked || note.body.startsWith(Note.lockEnvelopePrefix)) {
+      return note;
+    }
+    if (note.body.isEmpty) {
+      final existing = await readLockedEnvelope(note.id);
+      if (existing != null) {
+        return note.copyWith(body: '${Note.lockEnvelopePrefix}$existing');
+      }
+      final sealed = await _security.sealText('');
+      return note.copyWith(body: '${Note.lockEnvelopePrefix}$sealed');
+    }
+    final sealed = await _security.sealText(note.body);
+    return note.copyWith(body: '${Note.lockEnvelopePrefix}$sealed');
   }
 
   /// 是否存在该笔记文件（用于判断恢复/覆盖场景）。

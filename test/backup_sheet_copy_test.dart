@@ -28,6 +28,7 @@ void main() {
                   folderLabel: '未选择',
                   lastBackupLabel: '上次备份：今天 08:00',
                   backupBytes: Future<int>.value(12 * 1024 * 1024),
+                  lockedCount: 2,
                 ),
                 child: const Text('打开'),
               ),
@@ -45,8 +46,13 @@ void main() {
     expect(find.text('存到应用内 · 预计 12.0 MB'), findsOneWidget);
     expect(find.text('导出 zip 文件…'), findsOneWidget);
     expect(find.text('从备份恢复'), findsOneWidget);
-    expect(find.text('选一份备份或 zip，覆盖同名笔记'), findsOneWidget);
+    expect(find.text('选一份备份或 zip，整体恢复到备份时'), findsOneWidget);
     expect(find.text('导入 Markdown 文件…'), findsOneWidget);
+    // 有锁定笔记时必须说清外置备份/默认导出不含它们，不能静默漏掉。
+    expect(
+      find.textContaining('有 2 篇锁定笔记：外置自动备份与默认导出不含它们'),
+      findsOneWidget,
+    );
 
     await tester.pumpWidget(const SizedBox.shrink());
   });
@@ -98,7 +104,7 @@ void main() {
     expect(find.text('手动备份 · 1.0 MB'), findsOneWidget);
     // 2 份合计 4 MB，用户能一眼看出备份占了多少存储。
     expect(find.textContaining('应用内 2 份 · 共 4.0 MB'), findsOneWidget);
-    expect(find.textContaining('同一条笔记以备份为准'), findsOneWidget);
+    expect(find.textContaining('整库替换为备份里的笔记与附件'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox.shrink());
   });

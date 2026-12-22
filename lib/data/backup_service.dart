@@ -113,27 +113,46 @@ class BackupService {
   /// 设备 Keystore 密钥还在，密文能正常解开。锁定笔记的**明文导出**
   /// 仍然默认排除（见 [buildExportZipToFile]），因为导出面向换机/分享，
   /// 密钥离开本设备就失效了。
-  Future<File> createBackupFile({required String name}) async {
+  Future<File> createBackupFile({
+    required String name,
+    bool allowSpaceRotation = true,
+    String spaceAction = '备份',
+  }) async {
     await _store.ensureDirectories();
     // 一次遍历同时拿到体积 / 笔记数 / 附件数：空间检查、manifest 与
     // 打包共用同一份统计，附件多时不必把整棵树扫三遍。
     final _BackupSourceStats stats = await _scanBackupSource();
-    return _createBackupFile(name: name, stats: stats);
+    return _createBackupFile(
+      name: name,
+      stats: stats,
+      allowSpaceRotation: allowSpaceRotation,
+      spaceAction: spaceAction,
+    );
   }
 
   Future<File> _createBackupFile({
     required String name,
     required _BackupSourceStats stats,
+    bool allowSpaceRotation = true,
+    String spaceAction = '备份',
   }) async {
     // 空间不够先轮换旧备份；仍不够就不开始：写一半失败既浪费时间，
-    // 还会挤占日常存储。
-    await _ensureBackupSpace(stats.bytes);
+    // 还会挤占日常存储。恢复前快照传 allowSpaceRotation=false：它是恢复
+    // 失败后的退路，不能为了生成它先把用户选中的旧备份删掉。
+    await _ensureBackupSpace(
+      stats.bytes,
+      allowRotation: allowSpaceRotation,
+      action: spaceAction,
+    );
     final file = await _uniqueBackupFile(name);
     await file.parent.create(recursive: true);
     final tmp = File('${file.path}.tmp');
     await tmp.parent.create(recursive: true);
     final excludes = <String>[
       ..._alwaysExcluded,
+      // settings.json 里有应用锁 PIN 的哈希与盐，且恢复从不回写设置；
+      // 应用内备份既不恢复它，也不该把它带进 zip（导出走脱敏副本）。
+      'settings.json',
       // 旧版本留下的明文导出目录：不该被备份打包带出去。
       ...await _legacyExportDirs(),
     ];
@@ -194,7 +213,11 @@ class BackupService {
   ///
   /// 空间不够时先轮换旧备份再重新判断：大附件用户的多份全量备份很容易
   /// 把磁盘占满，直接报错会让他们永远备份不了。
-  Future<void> _ensureBackupSpace(int needed) async {
+  Future<void> _ensureBackupSpace(
+    int needed, {
+    bool allowRotation = true,
+    String action = '备份',
+  }) async {
     final int? free = await freeBytes(_store.root.path);
     // 拿不到剩余空间（非 Android、通道不可用）：不拦，交给写入失败处理。
     if (free == null || free <= 0) {
@@ -203,13 +226,19 @@ class BackupService {
     if (needed + BackupPolicy.spaceReserve <= free) {
       return;
     }
-    await _rotateBackupsForSpace(needed);
+    if (allowRotation) {
+      await _rotateBackupsForSpace(needed);
+    }
     final int? after = await freeBytes(_store.root.path);
     if (after == null || after <= 0) {
       return;
     }
     if (needed + BackupPolicy.spaceReserve > after) {
-      throw BackupSpaceException(neededBytes: needed, freeBytes: after);
+      throw BackupSpaceException(
+        neededBytes: needed,
+        freeBytes: after,
+        action: action,
+      );
     }
   }
 
@@ -269,6 +298,7 @@ class BackupService {
       return const _BackupSourceStats(bytes: 0, noteCount: 0, assetCount: 0);
     }
     bool excluded(String relative) =>
+        relative == 'settings.json' ||
         _isExcludedArchivePath(relative) ||
         extraExcludes.any(
           (String item) =>
@@ -316,10 +346,17 @@ class BackupService {
     return File(p.join(directory.path, name));
   }
 
-  /// 恢复前快照：恢复是覆盖语义，先留一份可回滚的当前数据。
+  /// 恢复前快照：恢复是整库替换语义，先留一份可完整回滚的当前数据。
+  ///
+  /// 生成快照时禁止空间轮换：用户可能正准备恢复某份旧的手动备份，
+  /// 不能为了腾地方先把那份备份删掉；空间不够就直接失败，什么都不动。
   Future<File> createPreRestoreSnapshot() async {
     final stamp = formatExportStamp(DateTime.now());
-    final file = await createBackupFile(name: 'pre-restore-$stamp.zip');
+    final file = await createBackupFile(
+      name: 'pre-restore-$stamp.zip',
+      allowSpaceRotation: false,
+      spaceAction: '生成恢复前快照',
+    );
     // 快照也保留固定份数：每次恢复都会产生一份，不清理同样会堆积。
     await _prune(BackupKind.preRestore, BackupPolicy.preRestoreKeep);
     return file;
@@ -702,13 +739,17 @@ class BackupService {
     DateTime now,
     Duration age,
   ) async {
-    if (entity is! File) {
-      return;
-    }
     try {
-      final DateTime modified = await entity.lastModified();
-      if (now.difference(modified) >= age) {
+      final DateTime modified = (await entity.stat()).modified;
+      if (now.difference(modified) < age) {
+        return;
+      }
+      if (entity is Directory) {
+        // 恢复中断后残留的 `tmp/restore-*` 是目录：不清会一直占着整份
+        // 解压数据与旧附件。只删超过 1 小时的，进行中的恢复不受影响。
         await entity.delete(recursive: true);
+      } else if (entity is File) {
+        await entity.delete();
       }
     } catch (_) {
       // 单个残留文件删不掉不影响其它文件。
@@ -719,14 +760,34 @@ class BackupService {
   // 恢复
   // ---------------------------------------------------------------------------
 
+  /// 恢复切换日志：记录“旧目录搬去了哪里、切换前有没有 notes/assets”。
+  ///
+  /// 目录切换不是单个原子 syscall，进程若在两次 rename 之间被杀，下次启动
+  /// 必须靠这份日志把旧目录搬回来；否则空目录会被当成当前数据。
+  static const String _restoreJournalName = 'restore-journal.json';
+  static int _restoreSeq = 0;
+
+  Future<Directory> _createRestoreWorkDir() async {
+    final Directory tmp = Directory(p.join(_store.root.path, 'tmp'));
+    await tmp.create(recursive: true);
+    final Directory work = Directory(
+      p.join(
+        tmp.path,
+        'restore-${DateTime.now().microsecondsSinceEpoch}-${_restoreSeq++}',
+      ),
+    );
+    await work.create(recursive: true);
+    return work;
+  }
+
   /// 从内存里的 zip 恢复（原生通道不可用时的兜底）。
   ///
-  /// 仍先解到临时目录再走同一套恢复逻辑：内存版和文件版如果各写一份，
-  /// 「附件整体替换」这类语义很容易只改了一边（曾经就漏过）。
+  /// 先解到应用临时目录，再走与文件版相同的「校验 → 暂存 → 整体切换」流程。
   Future<(int, int)> restoreFromZip(Uint8List bytes) async {
-    final Directory temp =
-        await Directory.systemTemp.createTemp('xiaoji_restore_');
+    final Directory work = await _createRestoreWorkDir();
+    final Directory extracted = Directory(p.join(work.path, 'extracted'));
     try {
+      await extracted.create(recursive: true);
       final Archive archive = ZipDecoder().decodeBytes(bytes);
       for (final ArchiveFile entry in archive.files) {
         if (!entry.isFile) {
@@ -738,56 +799,53 @@ class BackupService {
         if (name.isEmpty || p.isAbsolute(name) || name.contains('..')) {
           continue;
         }
-        final File target = File(p.join(temp.path, name));
+        final File target = File(p.join(extracted.path, name));
         await target.parent.create(recursive: true);
         await target.writeAsBytes(entry.content as List<int>);
       }
-      return await _restoreFromDirectory(temp);
+      return await _restoreFromDirectory(extracted, work);
     } finally {
-      try {
-        await temp.delete(recursive: true);
-      } catch (_) {
-        // 临时目录清理失败不影响恢复结果。
-      }
+      await _deleteDirectoryQuietly(work);
     }
   }
 
   /// 从**文件路径**恢复（原生流式解压，避免把整个 zip 读进内存）。
   Future<(int, int)> restoreFromZipFile(String zipPath) async {
-    final temp = await Directory.systemTemp.createTemp('xiaoji_restore_');
+    final Directory work = await _createRestoreWorkDir();
+    final Directory extracted = Directory(p.join(work.path, 'extracted'));
     try {
-      await unzipTo(zipPath: zipPath, destDir: temp.path);
-      return await _restoreFromDirectory(temp);
+      await extracted.create(recursive: true);
+      await unzipTo(zipPath: zipPath, destDir: extracted.path);
+      return await _restoreFromDirectory(extracted, work);
     } finally {
-      try {
-        await temp.delete(recursive: true);
-      } catch (_) {
-        // 临时目录清理失败不影响恢复结果。
-      }
+      await _deleteDirectoryQuietly(work);
     }
   }
 
-  /// 把解压目录按「.md 平铺 + assets/」结构合并进当前 store。
+  /// 整库快照恢复：用备份里的笔记与附件整体替换当前 `notes/`、`assets/`。
   ///
-  /// 恢复语义是「回到备份时的状态」：备份里出现的每一条笔记，
-  /// 其附件目录整体替换（先解析正文、再复制新附件、最后删旧文件），
-  /// 避免正文里已经删掉的旧图片在恢复后继续残留；备份里没有的本地笔记
-  /// 保持不动。
-  Future<(int, int)> _restoreFromDirectory(Directory directory) async {
-    var restored = 0;
-    var skipped = 0;
-    final Set<String> restoredIds = <String>{};
+  /// 流程分三段，任何一段失败都不会改动现有数据：
+  ///  1. 预检：解析所有 `.md`，有损坏文件就整次取消；没有任何笔记则直接
+  ///     返回 (0, 0)，不拿空包清空用户数据；
+  ///  2. 暂存：把（必要时重新加密的）笔记与附件写到 `tmp/restore-*/staging`；
+  ///  3. 切换：把旧目录移到 `previous/`，再放上新目录；中途出错立即回滚，
+  ///     进程被杀则由 [recoverInterruptedRestore] 在下次启动时回滚。
+  ///
+  /// 回收站与历史版本不参与替换，保持本地原样；恢复前快照由调用方负责。
+  Future<(int, int)> _restoreFromDirectory(
+    Directory directory,
+    Directory work,
+  ) async {
+    final Map<String, Note> notes = <String, Note>{};
     final Map<String, File> pendingAssets = <String, File>{};
-    // 本地仍处于锁定的笔记：备份里如果是明文（例如「导出锁定笔记」的包），
-    // 恢复时不能把锁悄悄去掉。先一次性扫出锁定 id，避免逐条全盘搜索。
-    final Set<String> localLockedIds = await _collectLockedIds();
+    var invalid = 0;
 
     await for (final entity
         in directory.list(recursive: true, followLinks: false)) {
       if (entity is! File) {
         continue;
       }
-      final name =
+      final String name =
           p.relative(entity.path, from: directory.path).replaceAll('\\', '/');
       if (name.contains('..') ||
           name.endsWith('.tmp') ||
@@ -802,103 +860,246 @@ class BackupService {
         continue;
       }
       try {
-        final raw = await entity.readAsString();
-        Note? note = Note.decode(
-          raw,
+        final Note? note = Note.decode(
+          await entity.readAsString(),
           fallbackId: p.basenameWithoutExtension(name),
         );
         if (note == null) {
-          skipped += 1;
+          invalid += 1;
           continue;
         }
-        if (!note.locked && localLockedIds.contains(note.id)) {
-          note = note.copyWith(
-            locked: true,
-            title: note.title.isNotEmpty
-                ? note.title
-                : Note.deriveLockedTitle(note.body),
-          );
-        }
-        await _store.saveNote(note, keepHistory: false);
-        restoredIds.add(note.id);
-        restored += 1;
+        notes[note.id] = note;
       } catch (_) {
-        skipped += 1;
+        invalid += 1;
       }
     }
+    if (invalid > 0) {
+      throw BackupCorruptException(invalid);
+    }
+    if (notes.isEmpty) {
+      return (0, 0);
+    }
 
-    // 先把附件全部复制成功，再清理备份里没有的旧文件。
-    //
-    // 旧实现是「先删目录再写」：复制到一半失败（磁盘满、文件被占用）
-    // 本地图片就已经没了。现在任何一步失败，旧文件都还在。
-    final Map<String, Set<String>> restoredAssetPaths = <String, Set<String>>{};
+    final Directory staging = Directory(p.join(work.path, 'staging'));
+    final Directory stagingNotes = Directory(p.join(staging.path, 'notes'));
+    final Directory stagingAssets = Directory(p.join(staging.path, 'assets'));
+    await stagingNotes.create(recursive: true);
+    await stagingAssets.create(recursive: true);
+
+    // 本地仍处于锁定的笔记：备份里如果是明文（例如「导出锁定笔记」的包），
+    // 恢复时不能把锁悄悄去掉。先一次性扫出锁定 id，避免逐条全盘搜索。
+    final Set<String> localLockedIds = await _collectLockedIds();
+    for (final Note original in notes.values) {
+      Note note = original;
+      if (!note.locked && localLockedIds.contains(note.id)) {
+        note = note.copyWith(
+          locked: true,
+          title: note.title.isNotEmpty
+              ? note.title
+              : Note.deriveLockedTitle(note.body),
+        );
+      }
+      final Note prepared = await _store.prepareNoteForDisk(note);
+      final File target = File(
+        p.join(stagingNotes.path, _store.relativeNotePath(prepared)),
+      );
+      await target.parent.create(recursive: true);
+      await target.writeAsString(prepared.encode(), flush: true);
+    }
+
+    // 附件全部复制进暂存目录；附件只按 `assets/<noteId>/...` 保留，
+    // 其余层级不合法条目忽略。失败时直接抛出，现有数据仍未被触碰。
     for (final MapEntry<String, File> entry in pendingAssets.entries) {
-      final relative = entry.key.substring('assets/'.length);
+      final String relative = entry.key.substring('assets/'.length);
       final List<String> segments = relative.split('/');
-      final noteId = segments.first;
+      final String noteId = segments.first;
       if (noteId.isEmpty ||
           noteId == '.' ||
           noteId == '..' ||
           segments.length < 2) {
         continue;
       }
-      final target = File(p.join(_store.assetsDir.path, relative));
+      final File target = File(p.join(stagingAssets.path, relative));
       await target.parent.create(recursive: true);
       await entry.value.copy(target.path);
-      if (restoredIds.contains(noteId)) {
-        restoredAssetPaths
-            .putIfAbsent(noteId, () => <String>{})
-            .add(segments.skip(1).join('/'));
-      }
     }
-    // 正文恢复成功的笔记：删掉这次备份里没有的旧附件（备份里一张都没有
-    // 时集合为空，等同于清空目录）。
-    for (final String noteId in restoredIds) {
-      await _pruneAssetDirectory(
-        _store.assetDirectoryOf(noteId),
-        restoredAssetPaths[noteId] ?? const <String>{},
-      );
-    }
-    return (restored, skipped);
+
+    await _commitRestore(work, stagingNotes, stagingAssets);
+    return (notes.length, 0);
   }
 
-  /// 恢复后清理附件目录里「这次备份里没有」的文件。
-  ///
-  /// 调用时新附件已经全部复制成功，这里只做删除；列目录失败就整体放弃，
-  /// 宁可留下旧图也不误删。
-  Future<void> _pruneAssetDirectory(
-    Directory directory,
-    Set<String> keep,
+  Future<void> _commitRestore(
+    Directory work,
+    Directory stagingNotes,
+    Directory stagingAssets,
   ) async {
-    if (!await directory.exists()) {
-      return;
-    }
-    if (keep.isEmpty) {
-      await _deleteDirectoryQuietly(directory);
-      return;
-    }
-    final List<File> stale = <File>[];
+    final Directory root = _store.root;
+    final Directory previous = Directory(p.join(work.path, 'previous'));
+    await previous.create(recursive: true);
+    final Directory oldNotes = Directory(p.join(previous.path, 'notes'));
+    final Directory oldAssets = Directory(p.join(previous.path, 'assets'));
+    final bool hadNotes = await _store.notesDir.exists();
+    final bool hadAssets = await _store.assetsDir.exists();
+
+    await _writeRestoreJournal(root, <String, Object?>{
+      'workDir': work.path,
+      'phase': 'prepared',
+      'hadNotes': hadNotes,
+      'hadAssets': hadAssets,
+    });
+
+    var movedNotes = false;
+    var movedAssets = false;
+    var placedNotes = false;
+    var placedAssets = false;
     try {
-      await for (final entity
-          in directory.list(recursive: true, followLinks: false)) {
-        if (entity is! File) {
-          continue;
-        }
-        final String relative =
-            p.relative(entity.path, from: directory.path).replaceAll('\\', '/');
-        if (!keep.contains(relative)) {
-          stale.add(entity);
-        }
+      if (hadNotes) {
+        await _store.notesDir.rename(oldNotes.path);
+        movedNotes = true;
       }
+      if (hadAssets) {
+        await _store.assetsDir.rename(oldAssets.path);
+        movedAssets = true;
+      }
+      await stagingNotes.rename(_store.notesDir.path);
+      placedNotes = true;
+      await stagingAssets.rename(_store.assetsDir.path);
+      placedAssets = true;
+      await _writeRestoreJournal(root, <String, Object?>{
+        'workDir': work.path,
+        'phase': 'committed',
+        'hadNotes': hadNotes,
+        'hadAssets': hadAssets,
+      });
+      await _deleteRestoreJournal(root);
+    } catch (error) {
+      // 立即回滚；若连回滚都失败，日志仍在，下次启动会继续尝试。
+      try {
+        if (placedNotes && await _store.notesDir.exists()) {
+          await _deleteDirectoryQuietly(_store.notesDir);
+        }
+        if (placedAssets && await _store.assetsDir.exists()) {
+          await _deleteDirectoryQuietly(_store.assetsDir);
+        }
+        if (movedNotes && await oldNotes.exists()) {
+          if (await _store.notesDir.exists()) {
+            await _deleteDirectoryQuietly(_store.notesDir);
+          }
+          await oldNotes.rename(_store.notesDir.path);
+        } else if (!hadNotes) {
+          await _deleteDirectoryQuietly(_store.notesDir);
+        }
+        if (movedAssets && await oldAssets.exists()) {
+          if (await _store.assetsDir.exists()) {
+            await _deleteDirectoryQuietly(_store.assetsDir);
+          }
+          await oldAssets.rename(_store.assetsDir.path);
+        } else if (!hadAssets) {
+          await _deleteDirectoryQuietly(_store.assetsDir);
+        }
+        await _deleteRestoreJournal(root);
+      } catch (_) {
+        // 交给 recoverInterruptedRestore 处理。
+      }
+      rethrow;
+    }
+  }
+
+  static Future<void> _writeRestoreJournal(
+    Directory root,
+    Map<String, Object?> data,
+  ) async {
+    final File journal = File(p.join(root.path, _restoreJournalName));
+    final File tmp = File('${journal.path}.tmp');
+    await tmp.writeAsString(jsonEncode(data), flush: true);
+    await tmp.rename(journal.path);
+  }
+
+  static Future<void> _deleteRestoreJournal(Directory root) async {
+    try {
+      final File journal = File(p.join(root.path, _restoreJournalName));
+      if (await journal.exists()) {
+        await journal.delete();
+      }
+    } catch (_) {
+      // 已提交时删不掉日志：下次启动按 committed 分支保留新数据并清理。
+    }
+  }
+
+  /// 启动时收尾上次被中断的恢复。
+  ///
+  /// 若日志不是 committed，说明旧目录可能已经被移走、新目录还没放稳：
+  /// 删掉当前半成品目录，把 `previous/` 里的旧目录搬回原位。提交后的
+  /// 崩溃只清理临时目录，保留新数据。
+  static Future<void> recoverInterruptedRestore(Directory root) async {
+    final File journal = File(p.join(root.path, _restoreJournalName));
+    bool exists;
+    try {
+      exists = await journal.exists();
     } catch (_) {
       return;
     }
-    for (final File file in stale) {
-      try {
-        await file.delete();
-      } catch (_) {
-        // 单个文件删不掉（被占用）留到下次恢复或清理时再处理。
+    if (!exists) {
+      return;
+    }
+    Map<String, dynamic>? data;
+    try {
+      final Object? decoded = jsonDecode(await journal.readAsString());
+      if (decoded is Map<String, dynamic>) {
+        data = decoded;
       }
+    } catch (_) {
+      data = null;
+    }
+    if (data == null) {
+      try {
+        await journal.delete();
+      } catch (_) {
+        // 坏日志删不掉也不阻塞启动。
+      }
+      return;
+    }
+
+    final String phase = data['phase'] is String ? data['phase'] as String : '';
+    final bool hadNotes = data['hadNotes'] == true;
+    final bool hadAssets = data['hadAssets'] == true;
+    final String rawWork = data['workDir'] is String ? data['workDir'] as String : '';
+    final String tmpRoot = p.normalize(p.join(root.path, 'tmp'));
+    final String workPath = p.normalize(rawWork);
+    final bool workInsideTmp =
+        rawWork.isNotEmpty && p.isWithin(tmpRoot, workPath);
+
+    try {
+      if (workInsideTmp) {
+        final Directory work = Directory(workPath);
+        final Directory previous = Directory(p.join(work.path, 'previous'));
+        if (phase != 'committed') {
+          final Directory notesDir = Directory(p.join(root.path, 'notes'));
+          final Directory assetsDir = Directory(p.join(root.path, 'assets'));
+          final Directory oldNotes = Directory(p.join(previous.path, 'notes'));
+          final Directory oldAssets = Directory(p.join(previous.path, 'assets'));
+          if (hadNotes && await oldNotes.exists()) {
+            await _deleteDirectoryQuietly(notesDir);
+            await oldNotes.rename(notesDir.path);
+          } else if (!hadNotes) {
+            await _deleteDirectoryQuietly(notesDir);
+          }
+          if (hadAssets && await oldAssets.exists()) {
+            await _deleteDirectoryQuietly(assetsDir);
+            await oldAssets.rename(assetsDir.path);
+          } else if (!hadAssets) {
+            await _deleteDirectoryQuietly(assetsDir);
+          }
+        }
+        await _deleteDirectoryQuietly(work);
+      }
+      try {
+        await journal.delete();
+      } catch (_) {
+        // 已恢复的数据不受影响；日志下次启动再删。
+      }
+    } catch (_) {
+      // 恢复失败：保留日志，下次启动继续尝试，绝不先删日志。
     }
   }
 
@@ -933,7 +1134,7 @@ class BackupService {
     return ids;
   }
 
-  Future<void> _deleteDirectoryQuietly(Directory directory) async {
+  static Future<void> _deleteDirectoryQuietly(Directory directory) async {
     try {
       if (await directory.exists()) {
         await directory.delete(recursive: true);
@@ -1180,6 +1381,7 @@ class BackupSpaceException implements Exception {
   const BackupSpaceException({
     required this.neededBytes,
     required this.freeBytes,
+    this.action = '备份',
   });
 
   /// 备份包需要写入的数据量。
@@ -1188,9 +1390,24 @@ class BackupSpaceException implements Exception {
   /// 备份开始前分区的剩余空间。
   final int freeBytes;
 
+  /// 失败时正在做的事：「备份」或「生成恢复前快照」。
+  final String action;
+
   String get message =>
-      '空间不足，未备份：需要 ${storageSizeLabel(neededBytes)}，'
+      '空间不足，未$action：需要 ${storageSizeLabel(neededBytes)}，'
       '可用 ${storageSizeLabel(freeBytes)}。清理手机存储后重试';
+
+  @override
+  String toString() => message;
+}
+
+/// 备份包里存在无法解析的笔记文件：整次恢复取消，现有数据保持原样。
+class BackupCorruptException implements Exception {
+  const BackupCorruptException(this.invalidCount);
+
+  final int invalidCount;
+
+  String get message => '备份中有 $invalidCount 个文件损坏，已取消恢复，现有数据未改动';
 
   @override
   String toString() => message;
@@ -1220,7 +1437,7 @@ class BackupEntry {
 /// 备份包摘要：恢复前给用户核对「这是哪一天的哪一版」。
 ///
 /// 新备份有 `manifest.json`（[hasManifest] 为 true）；旧备份只能靠扫描
-/// 条目计数，此时 [createdAt] 为 null，界面只显示篇数/图片数。
+/// 条目计数，此时 [createdAt] 为 null，界面只显示篇数/附件数。
 class BackupSummary {
   const BackupSummary({
     required this.noteCount,
@@ -1267,7 +1484,7 @@ class BackupSummary {
   final bool hasManifest;
   final bool encrypted;
 
-  /// `2026-11-13 · 32 篇 · 48 张图`
+  /// `2026-11-13 · 32 篇 · 48 个附件`
   String get label {
     final List<String> parts = <String>[];
     final DateTime? time = createdAt;
@@ -1277,7 +1494,7 @@ class BackupSummary {
       parts.add('${local.year}-${two(local.month)}-${two(local.day)}');
     }
     parts.add('$noteCount 篇');
-    parts.add('$assetCount 张图');
+    parts.add('$assetCount 个附件');
     return parts.join(' · ');
   }
 }

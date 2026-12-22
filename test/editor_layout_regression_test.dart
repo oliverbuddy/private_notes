@@ -2264,7 +2264,15 @@ void main() {
         findsOneWidget,
         reason: '标题 2 字 + 正文 4 字；两行有内容',
       );
+      // 一级菜单瘦身：语法帮助已移到「关于」页，不再混在笔记动作里。
+      expect(find.text('Markdown 语法'), findsNothing);
 
+      // 导出类动作收在「分享与导出」二级菜单里。
+      await tester.tap(find.text('分享与导出'));
+      await tester.pumpAndSettle();
+      expect(find.text('分享为图片'), findsOneWidget);
+      expect(find.text('分享 Markdown 文件'), findsOneWidget);
+      expect(find.text('复制文本'), findsOneWidget);
       await tester.tap(find.text('查看 Markdown'));
       await tester.pumpAndSettle();
 
@@ -2294,18 +2302,66 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Markdown 源码'), findsNothing);
 
-      // 同一张菜单里的「Markdown 语法」直达速查弹层。
-      await tester.tap(find.byIcon(Icons.more_horiz_rounded));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Markdown 语法'));
-      await tester.pumpAndSettle();
-      expect(find.text('==高亮=='), findsOneWidget);
-      await tester.tap(find.text('知道了'));
-      await tester.pumpAndSettle();
-      expect(find.text('Markdown 语法'), findsNothing);
-
       // 等提示条收掉，避免定时器泄漏。
       await tester.pump(const Duration(seconds: 3));
     });
+  });
+
+  testWidgets('详情菜单不重复「编辑标签」，「复制文本」给纯文本', (
+    WidgetTester tester,
+  ) async {
+    final List<MethodCall> calls = <MethodCall>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (MethodCall call) async {
+        calls.add(call);
+        return null;
+      },
+    );
+    addTearDown(() {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      );
+    });
+
+    final NoteRepository repository =
+        await _createRepository(tester, 'xiaoji_copy_plain_');
+    final Note note = Note(
+      id: 'copy-plain',
+      created: DateTime(2026, 11, 2, 10),
+      updated: DateTime(2026, 11, 2, 10),
+      tags: const <String>['工作'],
+      body: '# 标题\n\n正文 **加粗** 和 [链接](https://example.com)',
+    );
+    await tester.pumpWidget(_buildEditor(repository, note, autoFocus: false));
+    await _pumpFrames(tester, frames: 12);
+
+    await tester.tap(find.byIcon(Icons.more_horiz_rounded));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('编辑标签'),
+      findsNothing,
+      reason: '详情页页脚与工具条已有标签入口，菜单里不再重复',
+    );
+
+    // 「复制文本」在「分享与导出」二级菜单里。
+    await tester.tap(find.text('分享与导出'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('复制文本'));
+    await tester.pump();
+    final MethodCall clipboard = calls.firstWhere(
+      (MethodCall call) => call.method == 'Clipboard.setData',
+    );
+    final String text =
+        (clipboard.arguments as Map<Object?, Object?>)['text']! as String;
+    expect(text, contains('标题'));
+    expect(text, contains('正文 加粗 和 链接'));
+    expect(text, isNot(contains('#')));
+    expect(text, isNot(contains('**')));
+    expect(text, isNot(contains('](http')));
+
+    // 等提示条收掉，避免定时器泄漏。
+    await tester.pump(const Duration(seconds: 5));
   });
 }

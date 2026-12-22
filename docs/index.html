@@ -101,19 +101,19 @@
           <article class="card">
             <span class="card-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10" fill="none" stroke="currentColor" stroke-width="1.7"/></svg></span>
             <h3>Markdown 实时渲染</h3>
-            <p>标题、列表、待办、代码、引用、表格、图片输入即成型；手打 <code>**粗体**</code>、<code>`行内码`</code>、<code>==高亮==</code> 敲完闭合标记就生效，行首 <code>```</code> 回车直接生成代码块。粘贴网页或 Markdown 自动识别排版，有序列表自动续号与重排；表格按内容定列宽，超宽可横向滑动；长文标题 ≥ 2 个时自动出现目录，可一键跳转。</p>
+            <p>标题、列表、待办、代码、引用、图片输入即成型；表格可从 Aa 面板插入，粘贴或导入后按网格渲染、点单元格编辑；手打 <code>**粗体**</code>、<code>`行内码`</code>、<code>==高亮==</code> 敲完闭合标记就生效，行首 <code>```</code> 回车直接生成代码块。粘贴网页或 Markdown 自动识别排版，有序列表自动续号与重排；表格按内容定列宽，超宽可横向滑动；长文标题 ≥ 2 个时自动出现目录，可一键跳转。</p>
           </article>
 
           <article class="card">
             <span class="card-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v5l3 2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M4.6 9A8 8 0 1 1 4 12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M4 4.5V9h4.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></span>
             <h3>单篇版本历史</h3>
-            <p>每次修改自动留快照，可预览、可一键恢复；保留 20 个版本、30 天。锁定笔记的历史版本只保留密文。</p>
+            <p>保存时自动留快照（同一天 10 分钟内的连续保存合并），可预览、可一键恢复；保留最近 20 个版本，并保留近 30 天内每天最新一版。锁定笔记的历史版本只保留密文。</p>
           </article>
 
           <article class="card">
             <span class="card-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="m15 15 5 5" fill="none" stroke="currentColor" stroke-width="1.7"/></svg></span>
             <h3>搜索与标签</h3>
-            <p>SQLite FTS5 索引，中文按单字 + 二字切词，支持前缀匹配与高亮；标签可筛选、可删除，重要内容一键置顶。</p>
+            <p>SQLite FTS5 索引，中文按单字 + 二字切词，支持前缀匹配与高亮；标签可筛选、可删除，重要内容一键置顶。列表卡片右下角的「⋯」直接打开动作菜单，长按卡片同样可用；详情页「更多」最多 6 项，分享与导出收在二级菜单里。</p>
           </article>
 
           <article class="card">
@@ -192,14 +192,14 @@
           <ul class="plain-list">
             <li>应用私有目录存储，系统「文件」管理器看不到，也不随云备份上传</li>
             <li>「备份与恢复」里可选「导出 zip」：交给系统保存到任意位置，图片附件一起打包</li>
-            <li>每个备份包内都有 <code>manifest.json</code>：恢复前先显示生成日期、笔记数与图片数，旧包自动按条目计数</li>
+            <li>每个备份包内都有 <code>manifest.json</code>：恢复前先显示生成日期、笔记数与附件数，旧包自动按条目计数</li>
             <li>导出与外置备份可选用口令加密（AES-256-GCM，扩展名 <code>.xiaoji</code>），恢复时才需要口令，口令不存明文</li>
             <li>可选「自动备份到文件夹」：每 24 小时把同一份 zip 写进你选定的目录（保留最近 3 份），手机丢失也有第二份</li>
-            <li>锁定笔记正文是密文信封，换机后无法解密 —— 迁移请选择「含锁定笔记（明文）」导出</li>
-            <li>备份与导出都排除「回收站」；恢复按备份条目回到快照，备份外的本地笔记不受影响</li>
-            <li>备份前先检查剩余空间，不够时不开始，并说明需要多少、还剩多少</li>
+            <li>应用内备份含锁定笔记密文（仅本机可解）；导出与外置自动备份默认不含锁定笔记，迁移请选择「含锁定笔记（明文）」导出</li>
+            <li>备份与导出都排除「回收站」与历史版本；恢复是整库快照：先自动留当前快照，再用备份整体替换笔记与附件，失败不改动现有数据</li>
+            <li>应用内备份前先检查剩余空间，不够时先轮换旧备份，仍不够则说明需要多少、还剩多少并不开始</li>
             <li>支持导入外部 Markdown（单/多选，id 冲突自动改名，图片不随文件搬运）</li>
-            <li>设置里可看分类占用（正文/附件/回收站/版本/备份/索引），并一键清理没有被引用的附件</li>
+            <li>设置里可看三类占用（笔记与附件 / 回收站与历史版本 / 备份），并一键清理没有被引用的附件</li>
           </ul>
         </div>
         <pre class="code-sample"><code><span class="c">---
@@ -284,11 +284,11 @@ pinned: true
         </details>
         <details>
           <summary>自动备份存在哪？会丢吗？</summary>
-          <p>自动与手动备份都在应用私有 <code>backups/</code> 目录，每 24 小时最多一份，默认保留 3 份，恢复前还会另存一份快照。备份与数据同盘，设备损坏仍会一起丢失 —— 建议在设置里开启「自动备份到文件夹」，把备份写到 SD 卡或网盘同步目录；长期归档仍用「导出 zip」。</p>
+          <p>自动与手动备份都在应用私有 <code>backups/</code> 目录：自动备份保留 2 份、手动备份 3 份、恢复前快照 3 份。备份与数据同盘，设备损坏仍会一起丢失 —— 建议在设置里开启「自动备份到文件夹」（保留 3 份，默认不含锁定笔记），把备份写到 SD 卡或网盘同步目录；长期归档仍用「导出 zip」。</p>
         </details>
         <details>
           <summary>能找回以前的版本吗？</summary>
-          <p>可以。编辑页菜单里的「版本历史」会列出每次保存前的快照，可预览并一键恢复；每条笔记保留最近 20 个版本、30 天。锁定笔记只保留密文，不能预览。</p>
+          <p>可以。编辑页菜单里的「历史版本」会列出每次保存前的快照，可预览并一键恢复；每条笔记保留最近 20 个版本，并保留近 30 天内每天最新一版（同一天 10 分钟内的连续保存合并）。锁定笔记只保留密文，不能预览。</p>
         </details>
         <details>
           <summary>有 iOS 版本吗？</summary>

@@ -404,9 +404,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _showNoteActions(Note note) async {
+  Future<void> _showNoteActions(Note note, {bool haptic = true}) async {
     // 长按是「重」手势，给一次轻震反馈，用户能确认按到了（与系统列表一致）。
-    HapticFeedback.mediumImpact();
+    // 点卡片上的「⋯」是普通点击，不震。
+    if (haptic) {
+      HapticFeedback.mediumImpact();
+    }
     // 列表长按与详情「更多」共用同一份动作定义（图标、文案、顺序一致），
     // 列表侧只是少了需要正文的「复制文本 / 历史版本」。
     final String firstLine =
@@ -1246,6 +1249,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             hasAttachment: !note.locked && preview.hasAttachment,
             onTap: () => _openEditor(note),
             onLongPress: () => _showNoteActions(note),
+            // 可见的「⋯」与长按打开同一张动作菜单；按钮点击不需要震动反馈。
+            onMore: () => _showNoteActions(note, haptic: false),
           );
         } else {
           tile = NoteTileComfortable(
@@ -1258,6 +1263,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             hiddenThumbnailCount: images.length > 3 ? images.length - 3 : 0,
             onTap: () => _openEditor(note),
             onLongPress: () => _showNoteActions(note),
+            // 可见的「⋯」与长按打开同一张动作菜单；按钮点击不需要震动反馈。
+            onMore: () => _showNoteActions(note, haptic: false),
           );
         }
 
@@ -1454,10 +1461,11 @@ class _EmptyState extends StatelessWidget {
               color: colors.secondary,
             ),
           ),
-          // 空态是唯一不打扰的"教学位"：提前告诉用户长按能做什么，
-          // 否则置顶/标签这些能力很难被自己发现。
+          // 空态是唯一不打扰的"教学位"：提前告诉用户卡片上能做什么，
+          // 否则置顶/标签这些能力很难被自己发现。入口是卡片右下角的
+          // 可见「⋯」（长按卡片仍可唤出同一张菜单）。
           Text(
-            '写下后长按可置顶、加标签',
+            '写下后点「⋯」可置顶、加标签',
             style: TextStyle(
               fontSize: AppFontSize.labelLg,
               height: 1.75,

@@ -6,6 +6,7 @@ import '../models/note.dart';
 import '../theme/app_theme.dart';
 import '../ui/local_image.dart';
 import '../ui/pressable.dart';
+import '../ui/tile_more_button.dart';
 import 'note_preview_cache.dart';
 import '../util/date_format.dart';
 import '../util/text_highlight.dart';
@@ -30,6 +31,7 @@ class NoteTileCompact extends StatelessWidget {
     this.horizontalPadding = AppSpace.page,
     required this.onTap,
     required this.onLongPress,
+    this.onMore,
   });
   final Note note;
   final String query;
@@ -46,6 +48,9 @@ class NoteTileCompact extends StatelessWidget {
   final bool hasAttachment;
   final VoidCallback onTap;
   final VoidCallback onLongPress;
+
+  /// 行尾「⋯」的回调；为 null 时不显示按钮（测试里的纯展示用法）。
+  final VoidCallback? onMore;
 
   @override
   Widget build(BuildContext context) {
@@ -86,17 +91,15 @@ class NoteTileCompact extends StatelessWidget {
             : null;
     final bool leadMedia = media != null && summary.isEmpty;
 
-    return AppPressable(
-      onTap: onTap,
-      onLongPress: onLongPress,
-      // 整行蒙层：文字不淡出，按下去是「这一行变灰」。
-      pressedColor: AppPress.overlay(context),
-      pressedOpacity: 1,
-      pressedScale: 1,
-      child: Padding(
-          padding: EdgeInsets.symmetric(
-            horizontal: horizontalPadding,
-            vertical: 12,
+    // 「⋯」叠在行尾、不参与行高：紧凑档纯文字行 46dp、带图行 64dp，
+    // 40dp 的按钮都落在行内，密度不变。右侧多留 40dp 给按钮，
+    // 时间不会滑到按钮底下。
+    final Widget row = Padding(
+          padding: EdgeInsets.fromLTRB(
+            horizontalPadding,
+            12,
+            onMore == null ? horizontalPadding : horizontalPadding + 40,
+            12,
           ),
           child: Row(
             children: <Widget>[
@@ -149,7 +152,28 @@ class NoteTileCompact extends StatelessWidget {
               ),
             ],
           ),
-        ),
+        );
+
+    return AppPressable(
+      onTap: onTap,
+      onLongPress: onLongPress,
+      // 整行蒙层：文字不淡出，按下去是「这一行变灰」。
+      pressedColor: AppPress.overlay(context),
+      pressedOpacity: 1,
+      pressedScale: 1,
+      child: onMore == null
+          ? row
+          : Stack(
+              children: <Widget>[
+                row,
+                Positioned(
+                  right: horizontalPadding,
+                  top: 0,
+                  bottom: 0,
+                  child: Center(child: TileMoreButton(onTap: onMore!)),
+                ),
+              ],
+            ),
     );
   }
 }

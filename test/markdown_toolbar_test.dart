@@ -34,7 +34,6 @@ void main() {
 
   const List<String> inlineLabels = <String>[
     '加粗',
-    '斜体',
     '删除线',
     '行内码',
     '高亮',
@@ -57,7 +56,7 @@ void main() {
     });
   }
 
-  testWidgets('面板高度与常量一致，六种行内样式都在', (WidgetTester tester) async {
+  testWidgets('面板高度与常量一致，五种行内样式都在，斜体不再占入口', (WidgetTester tester) async {
     await pumpPanel(tester, 360);
     expect(
       tester.getSize(find.byType(MarkdownTextStylePanel)).height,
@@ -66,12 +65,36 @@ void main() {
     for (final String label in inlineLabels) {
       expect(find.text(label), findsOneWidget);
     }
+    expect(find.text('斜体'), findsNothing, reason: '中文排版不用斜体，只保留解析兼容');
     // 行内码与代码块必须是两个不同图标（此前同为 code 图标，容易误点）。
     final Icon inlineCode = tester.widget<Icon>(
       find.byIcon(Icons.terminal_rounded),
     );
     expect(inlineCode.icon, Icons.terminal_rounded);
     expect(find.byIcon(Icons.code_rounded), findsOneWidget);
+  });
+
+  testWidgets('结构组提供表格入口并回调 table 命令', (WidgetTester tester) async {
+    MarkdownCommand? picked;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.bottomCenter,
+            child: MarkdownTextStylePanel(
+              active: const <MarkdownCommand>{},
+              onPick: (MarkdownCommand command) => picked = command,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('表格'), findsOneWidget);
+    await tester.tap(find.text('表格'));
+    await tester.pump();
+    expect(picked, MarkdownCommand.table);
   });
 
   testWidgets('点行内样式只回调命令，不弹任何提示', (WidgetTester tester) async {

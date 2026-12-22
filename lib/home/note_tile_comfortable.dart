@@ -10,6 +10,7 @@ import '../theme/app_theme.dart';
 import 'note_preview_cache.dart';
 import '../ui/local_image.dart';
 import '../ui/pressable.dart';
+import '../ui/tile_more_button.dart';
 import '../ui/note_table_preview.dart';
 import '../ui/quote_block.dart';
 import '../ui/tag_chip.dart';
@@ -44,6 +45,7 @@ class NoteTileComfortable extends StatelessWidget {
     this.maxSummaryLines = 5,
     required this.onTap,
     required this.onLongPress,
+    this.onMore,
   });
 
   final Note note;
@@ -61,6 +63,9 @@ class NoteTileComfortable extends StatelessWidget {
 
   final VoidCallback onTap;
   final VoidCallback onLongPress;
+
+  /// 卡片右下角「⋯」的回调；为 null 时不显示按钮（测试里的纯展示用法）。
+  final VoidCallback? onMore;
 
   @override
   Widget build(BuildContext context) {
@@ -217,7 +222,7 @@ class NoteTileComfortable extends StatelessWidget {
                     ),
                   ],
                   const SizedBox(height: 10),
-                  _MetaRow(note: note),
+                  _MetaRow(note: note, onMore: onMore),
                 ],
               ),
             ),
@@ -813,9 +818,12 @@ class _Thumbnail extends StatelessWidget {
 }
 
 class _MetaRow extends StatelessWidget {
-  const _MetaRow({required this.note});
+  const _MetaRow({required this.note, this.onMore});
 
   final Note note;
+
+  /// 卡片右下角的「⋯」；为 null 时不显示（高度保持原来的文字行高）。
+  final VoidCallback? onMore;
 
   /// 卡片上最多展示的标签数：标签一多 Wrap 会折成好几行，把摘要挤出
   /// 卡片（用户实测）。多的收进「+N」，完整列表点进详情看。
@@ -856,7 +864,10 @@ class _MetaRow extends StatelessWidget {
               ],
             ),
           ),
-        ],
+        ] else if (onMore != null)
+          // 没有标签时把「⋯」推到行尾（有标签时 Expanded 已经占满）。
+          const Spacer(),
+        if (onMore != null) TileMoreButton(onTap: onMore!),
       ],
     );
   }

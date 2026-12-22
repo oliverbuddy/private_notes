@@ -7,7 +7,7 @@ import '../theme/app_theme.dart';
 /// 全部格式收在 **Aa 面板**，按四组排列：
 /// - 标题（[paragraph] / [h1] / [h2] / [h3]）；
 /// - 段落（[todo] / [bullet] / [ordered] / [quote]）；
-/// - 文字（[bold] / [italic] / [strike] / [code] / [link]）；
+/// - 文字（[bold] / [strike] / [code] / [highlight] / [link]）；
 /// - 结构（[divider] / [codeBlock] / [indent] / [outdent]）。
 ///
 /// 底栏只留 ＋（媒体）、Aa、标签、撤销、还原、收键盘 —— 高频入口一屏可见，
@@ -42,7 +42,7 @@ enum MarkdownCommand {
 ///  - 键盘与光标不动，命令直接作用在当前选区；
 ///  - Aa 面板保持展开，可以连续点多个样式，再点 Aa 或收起键盘关闭；
 ///  - ＋ 面板选完即收起（插入媒体是「一次性」动作，和语雀一致）。
-enum MarkdownToolbarPanel { none, textStyle, insert, attach }
+enum MarkdownToolbarPanel { none, textStyle, attach }
 
 /// 附件面板里的动作。
 enum MarkdownAttachAction { camera, gallery, file }
@@ -262,7 +262,7 @@ class MarkdownAttachPanel extends StatelessWidget {
   /// 是独立的一块白面，再画一条线就变成「工具栏下面多出一道横线」。
   final bool showTopDivider;
 
-  /// 插入面板的三个入口。
+  /// 附件面板的三个入口。
   static List<(MarkdownAttachAction, IconData, String)> get _mediaItems =>
       <(MarkdownAttachAction, IconData, String)>[
         (
@@ -400,11 +400,13 @@ class MarkdownTextStylePanel extends StatelessWidget {
     (MarkdownCommand.quote, Icons.format_quote_rounded, '引用'),
   ];
 
-  /// 行内样式：加粗 / 斜体 / 删除线 / 行内码 / 高亮 / 链接。
+  /// 行内样式：加粗 / 删除线 / 行内码 / 高亮 / 链接。
+  ///
+  /// 斜体只保留解析兼容（旧笔记里的 `*斜体*` 仍正常显示），不再提供
+  /// 工具条入口：中文伪斜体观感差，项目排版规范也不用斜体。
   static const List<(MarkdownCommand, IconData, String)> _inlineItems =
       <(MarkdownCommand, IconData, String)>[
     (MarkdownCommand.bold, Icons.format_bold_rounded, '加粗'),
-    (MarkdownCommand.italic, Icons.format_italic_rounded, '斜体'),
     (MarkdownCommand.strike, Icons.strikethrough_s_rounded, '删除线'),
     // 行内码用终端图标，与「结构 → 代码块」的 code 图标区分开：
     // 两者此前同图标，是最容易被误点的入口（用户反馈「分不清」）。
@@ -413,11 +415,12 @@ class MarkdownTextStylePanel extends StatelessWidget {
     (MarkdownCommand.link, Icons.link_rounded, '链接'),
   ];
 
-  /// 结构：分隔线 / 代码块 / 缩进 / 减少缩进（原「＋ → 插入块」）。
+  /// 结构：分隔线 / 代码块 / 表格 / 缩进 / 减少缩进。
   static const List<(MarkdownCommand, IconData, String)> _structureItems =
       <(MarkdownCommand, IconData, String)>[
     (MarkdownCommand.divider, Icons.horizontal_rule_rounded, '分隔线'),
     (MarkdownCommand.codeBlock, Icons.code_rounded, '代码块'),
+    (MarkdownCommand.table, Icons.grid_on_rounded, '表格'),
     (MarkdownCommand.indent, Icons.format_indent_increase_rounded, '缩进'),
     (MarkdownCommand.outdent, Icons.format_indent_decrease_rounded, '减少缩进'),
   ];
@@ -613,56 +616,6 @@ class _ActionGrid extends StatelessWidget {
           ),
         ],
       ],
-    );
-  }
-}
-
-/// 插入面板：无序/有序/分隔线/代码块/缩进/减少缩进/表格，两行四列。
-class MarkdownInsertPanel extends StatelessWidget {
-  const MarkdownInsertPanel({
-    super.key,
-    required this.active,
-    required this.onPick,
-    this.showTopDivider = true,
-  });
-
-  /// 面板固定高度（与 [MarkdownTextStylePanel] 同源，用于正文预留）。
-  /// 上下 8 + 两行 44 + 间隔 8 + 0.5 顶部分隔线（留足余量）。
-  static const double height = 130;
-
-  final Set<MarkdownCommand> active;
-  final ValueChanged<MarkdownCommand> onPick;
-
-  /// 见 [MarkdownAttachPanel.showTopDivider]。
-  final bool showTopDivider;
-
-  static const List<(MarkdownCommand, IconData, String)> _items =
-      <(MarkdownCommand, IconData, String)>[
-    (MarkdownCommand.bullet, Icons.format_list_bulleted_rounded, '无序'),
-    (MarkdownCommand.ordered, Icons.format_list_numbered_rounded, '有序'),
-    (MarkdownCommand.divider, Icons.horizontal_rule_rounded, '分隔线'),
-    (MarkdownCommand.codeBlock, Icons.code_rounded, '代码块'),
-    (MarkdownCommand.table, Icons.grid_on_rounded, '表格'),
-    (MarkdownCommand.indent, Icons.format_indent_increase_rounded, '缩进'),
-    (MarkdownCommand.outdent, Icons.format_indent_decrease_rounded, '减少缩进'),
-  ];
-
-  @override
-  Widget build(BuildContext context) {
-    final AppColors colors = AppColors.of(context);
-    return Container(
-      height: height,
-      decoration: BoxDecoration(
-        color: colors.page,
-        border: showTopDivider
-            ? Border(top: BorderSide(color: colors.divider, width: 0.5))
-            : null,
-      ),
-      padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
-      child: Center(
-        // 四列网格：两行装下全部 7 项，行高与其它面板一致。
-        child: _ActionGrid(columns: 4, items: _items, active: active, onPicked: onPick),
-      ),
     );
   }
 }

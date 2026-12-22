@@ -191,7 +191,7 @@ class NoteRepository extends ChangeNotifier {
     return end < 0 ? body : body.substring(0, end);
   }
 
-  Future<void> load() async {
+  Future<void> load({bool forceReindex = false}) async {
     _loading = true;
     notifyListeners();
     final loaded = await _store.loadNotes();
@@ -200,7 +200,7 @@ class NoteRepository extends ChangeNotifier {
     _notesRevision++;
     await _backfillLockedTitles();
     _loading = false;
-    _rebuildSearchIndex();
+    _rebuildSearchIndex(force: forceReindex);
     notifyListeners();
   }
 
@@ -233,12 +233,12 @@ class NoteRepository extends ChangeNotifier {
   ///
   /// 索引是派生数据：打不开（原生库缺失/文件损坏）就静默降级为线性搜索；
   /// 对账只重建 `updated` 变化的条目，几千条笔记也是毫秒级。
-  void _rebuildSearchIndex() {
+  void _rebuildSearchIndex({bool force = false}) {
     _index ??= SearchIndex.tryOpen(_store.searchIndexPath);
     _searchHits = null;
     _searchHitsQuery = '';
     try {
-      _index?.reconcile(_notes);
+      _index?.reconcile(_notes, force: force);
     } catch (_) {
       // 索引写失败（磁盘满等）不影响笔记本身，搜索退回线性扫描。
       _index?.close();
@@ -618,10 +618,13 @@ class NoteRepository extends ChangeNotifier {
   }
 
   /// 从导出 zip 恢复（设置页「恢复备份」入口），恢复后重载内存列表。
+  ///
+  /// 整库替换可能换回「同 id、同 updated 但正文不同」的旧版本，搜索索引
+  /// 必须强制全量重建，不能按 updated 增量对账。
   Future<(int, int)> restoreFromZip(Uint8List bytes) async {
     final result = await _store.backup.restoreFromZip(bytes);
     _clearFiltersAfterRestore();
-    await load();
+    await load(forceReindex: true);
     return result;
   }
 
@@ -629,7 +632,7 @@ class NoteRepository extends ChangeNotifier {
   Future<(int, int)> restoreFromZipFile(String path) async {
     final result = await _store.backup.restoreFromZipFile(path);
     _clearFiltersAfterRestore();
-    await load();
+    await load(forceReindex: true);
     return result;
   }
 

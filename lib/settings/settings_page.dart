@@ -31,11 +31,12 @@ import 'trash_page.dart';
 /// 设置页。
 ///
 /// 三组：外观、安全、数据，底部一个「关于」入口。不做云同步入口 —— 本地优先。
-/// 数据卡片只保留「备份与恢复」「回收站」「存储空间」「数据与隐私」四行：
+/// 数据卡片只保留「备份与恢复」「回收站」「存储空间」三行：
 /// 备份的自动/手动/导出/导入、恢复全部收进弹层，避免主界面出现多个看起来
 /// 差不多的入口。标签管理在首页标签筛选弹层里（在哪里用就在哪里管）；
 /// 自动锁定收进「应用锁」二级菜单。
-/// 版本、许可、联系方式属于低频信息，收进独立的关于页，不打断分组节奏。
+/// 版本、许可、联系方式、数据与隐私说明、Markdown 语法速查都属于低频信息，
+/// 收进独立的关于页，不打断分组节奏。
 class SettingsPage extends StatefulWidget {
   const SettingsPage({
     super.key,
@@ -134,6 +135,11 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   /// 「存储空间」弹层：看分类占用 + 清理未引用附件。
+  ///
+  /// 只保留三行大类（笔记与附件 / 回收站与历史版本 / 备份）：原来六行里
+  /// 「搜索索引」是派生数据、用户无法处理，「历史版本」拆开也只是数字，
+  /// 普通用户看的是「什么占地方、能不能清」。清理是低频维护动作，
+  /// 降为次要按钮，不再占主色；关闭靠下拉/点空白，弹层里不重复放按钮。
   Future<void> _openStorage() async {
     _storageHint = null;
     await _loadStorage();
@@ -181,28 +187,16 @@ class _SettingsPageState extends State<SettingsPage> {
                     AppListSection(
                       children: <Widget>[
                         AppListRow(
-                          label: '笔记正文',
-                          value: _formatBytes(usage.notes),
+                          label: '笔记与附件',
+                          value: _formatBytes(usage.notes + usage.assets),
                         ),
                         AppListRow(
-                          label: '附件与图片',
-                          value: _formatBytes(usage.assets),
-                        ),
-                        AppListRow(
-                          label: '回收站',
-                          value: _formatBytes(usage.trash),
-                        ),
-                        AppListRow(
-                          label: '历史版本',
-                          value: _formatBytes(usage.versions),
+                          label: '回收站与历史版本',
+                          value: _formatBytes(usage.trash + usage.versions),
                         ),
                         AppListRow(
                           label: '备份',
                           value: _formatBytes(usage.backups),
-                        ),
-                        AppListRow(
-                          label: '搜索索引',
-                          value: _formatBytes(usage.index),
                         ),
                       ],
                     ),
@@ -210,7 +204,8 @@ class _SettingsPageState extends State<SettingsPage> {
                       padding: const EdgeInsets.fromLTRB(
                           AppSpace.lg, 12, AppSpace.lg, 0),
                       child: Text(
-                        '附件是正文里引用的图片与文件。回收站内容保留 30 天，到期自动释放。',
+                        '附件是正文里引用的图片与文件；回收站内容保留 30 天，到期自动释放。'
+                        '搜索索引等派生数据会自动重建，不单独统计。',
                         style: AppText.caption.copyWith(color: colors.tertiary),
                       ),
                     ),
@@ -229,8 +224,10 @@ class _SettingsPageState extends State<SettingsPage> {
                           const EdgeInsets.symmetric(horizontal: AppSpace.lg),
                       child: AppSheetButton(
                         label: _cleaningAssets ? '清理中…' : '清理未使用附件',
-                        background: colors.accent,
-                        foreground: colors.page,
+                        // 低频维护动作：次要样式（浅底 + 主色文字），
+                        // 不与「确认/恢复」这类主操作抢主色实心按钮。
+                        background: colors.surface2,
+                        foreground: colors.accent,
                         onTap: () async {
                           if (_cleaningAssets) {
                             return;
@@ -240,17 +237,6 @@ class _SettingsPageState extends State<SettingsPage> {
                             setSheetState(() {});
                           }
                         },
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Padding(
-                      padding:
-                          const EdgeInsets.symmetric(horizontal: AppSpace.lg),
-                      child: AppSheetButton(
-                        label: '关闭',
-                        background: colors.surface2,
-                        foreground: colors.secondary,
-                        onTap: () => Navigator.of(sheetContext).pop(),
                       ),
                     ),
                   ],
@@ -522,11 +508,8 @@ class _SettingsPageState extends State<SettingsPage> {
                               chevron: true,
                               onTap: _openStorage,
                             ),
-                            AppListRow(
-                              label: '数据与隐私',
-                              chevron: true,
-                              onTap: _openDataPrivacy,
-                            ),
+                            // 「数据与隐私」原来是一行纯说明弹层（零操作），
+                            // 内容已并入「关于」页，这里不再占一级入口。
                           ],
                         ),
                         // 兜底卡片：与上面带标题的分组保持同等呼吸。
@@ -541,7 +524,7 @@ class _SettingsPageState extends State<SettingsPage> {
                             ),
                           ],
                         ),
-                        // 底部留白：说明已收进「数据与隐私」，页面不再堆弱文字。
+                        // 底部留白：说明已收进「关于」页，页面不再堆弱文字。
                         const SizedBox(height: 32),
                       ],
                     ),
@@ -561,145 +544,6 @@ class _SettingsPageState extends State<SettingsPage> {
       MaterialPageRoute<void>(
         builder: (BuildContext context) => const AboutPage(),
       ),
-    );
-  }
-
-  /// 数据与隐私说明弹层。
-  ///
-  /// 每条改成「图标 + 标题 + 一句说明」的纵向信息块：比原来的
-  /// 「固定 60dp 小标题 + 右侧小字」更容易扫读，也更有呼吸。
-  Future<void> _openDataPrivacy() async {
-    hideSnack(context);
-    await showXiaojiSheet<void>(
-      context: context,
-      builder: (BuildContext sheetContext) {
-        final AppColors colors = AppColors.of(sheetContext);
-        Widget item(IconData icon, String title, String text) {
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 14),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Container(
-                  width: 30,
-                  height: 30,
-                  decoration: BoxDecoration(
-                    color: colors.surface2,
-                    borderRadius: BorderRadius.circular(AppRadius.block),
-                  ),
-                  child:
-                      Icon(icon, size: AppIcon.inline, color: colors.secondary),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Text(
-                        title,
-                        style: TextStyle(
-                          fontSize: AppFontSize.summary,
-                          height: 1.3,
-                          fontWeight: AppWeight.medium,
-                          color: colors.text,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        text,
-                        style: TextStyle(
-                          fontSize: AppFontSize.labelLg,
-                          height: 1.6,
-                          color: colors.secondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          );
-        }
-
-        return SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Text(
-                  '数据与隐私',
-                  style: AppText.sheetTitle.copyWith(color: colors.text),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  '核心数据只保存在这台设备上。',
-                  style: TextStyle(
-                    fontSize: AppFontSize.caption,
-                    height: 1.6,
-                    color: colors.tertiary,
-                  ),
-                ),
-                const SizedBox(height: 18),
-                Flexible(
-                  child: SingleChildScrollView(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        item(
-                          Icons.folder_outlined,
-                          '存放位置',
-                          '应用私有目录，系统「文件」管理器看不到，也不随系统云备份上传。',
-                        ),
-                        item(
-                          Icons.warning_amber_outlined,
-                          '卸载风险',
-                          '卸载 App 会一并删除，换机前请先在「备份与恢复」里导出 zip。',
-                        ),
-                        item(
-                          Icons.schedule_outlined,
-                          '自动备份',
-                          '本机每天 1 份（保留最近 2 份）；开启文件夹后每 24 小时 1 份（保留最近 3 份）。',
-                        ),
-                        item(
-                          Icons.lock_outline_rounded,
-                          '锁定笔记',
-                          '正文密文只在本机可解密，标题与标签为明文以便查找；'
-                              '导出 zip 默认不含锁定笔记与「回收站」。',
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Material(
-                  color: colors.surface2,
-                  borderRadius: BorderRadius.circular(AppRadius.button),
-                  clipBehavior: Clip.antiAlias,
-                  child: InkWell(
-                    onTap: () => Navigator.of(sheetContext).pop(),
-                    child: SizedBox(
-                      height: AppSize.button,
-                      child: Center(
-                        child: Text(
-                          '知道了',
-                          style: TextStyle(
-                            fontSize: AppFontSize.body,
-                            fontWeight: AppWeight.medium,
-                            color: colors.text,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
     );
   }
 
@@ -966,6 +810,7 @@ class _SettingsPageState extends State<SettingsPage> {
       lastBackupLabel: _backupStatusText(),
       // 异步算：弹层先出来，预计包体积算好后「立即备份」的说明再补上。
       backupBytes: repository.store.backup.backupSourceBytes(),
+      lockedCount: repository.notes.where((Note note) => note.locked).length,
     );
     if (action == null || !mounted) {
       return;
@@ -1228,7 +1073,7 @@ class _SettingsPageState extends State<SettingsPage> {
       }
 
       setState(() => _restoring = true);
-      // 恢复是覆盖语义：先强制留一份当前数据，恢复错了还能回滚。
+      // 整库快照恢复：先强制留一份当前数据；恢复出错时用这份快照可完整回滚。
       await repository.store.backup.createPreRestoreSnapshot();
       await _refreshLastBackup();
       final (int restored, int skipped) = await _restoreFromPath(restorePath);
@@ -1261,15 +1106,15 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
-  /// 恢复确认文案：摘要 + 合并覆盖语义 + 「删掉的会回来」。
+  /// 恢复确认文案：摘要 + 整库替换语义 + 自动快照与失败保护。
   String _restoreConfirmMessage(BackupSummary summary) {
     final String header = summary.hasManifest
         ? '备份信息：${summary.label}'
         : '旧版备份（无摘要）：${summary.label}';
     return '$header\n\n'
-        '备份里与现有小记同 id 的会被覆盖为备份内容，其余保留；'
-        '但在备份之后删除的笔记会重新出现。'
-        '恢复前会自动留一份当前数据的快照。';
+        '将用这份备份整体替换当前全部笔记与附件；备份之后新建的笔记会消失，'
+        '但恢复前会自动留一份当前快照，可再恢复回来。'
+        '回收站与历史版本不受影响；恢复失败不会改动现有数据。';
   }
 
   /// 原生流式恢复；桌面/测试环境没有原生通道时回退到内存版。
@@ -1314,7 +1159,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       // 否则用户会以为数据已经回来了。
                       ? '这个文件里没有小记，可能选错了备份。现有笔记没有被改动。'
                       : skipped == 0
-                          ? '恢复了 $restored 篇小记和附件。'
+                          ? '已恢复 $restored 篇小记，并整体替换了附件。'
                           : '恢复了 $restored 篇小记和附件，$skipped 篇文件损坏已跳过。',
                   style: TextStyle(
                     fontSize: AppFontSize.hint,
