@@ -74,7 +74,12 @@ class _ExportOptionsBody extends StatelessWidget {
     return SafeArea(
       top: false,
       child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 6, 20, 20),
+        padding: const EdgeInsets.fromLTRB(
+          AppSpace.page,
+          6,
+          AppSpace.page,
+          AppSpace.lg,
+        ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -106,25 +111,42 @@ class _ExportOptionsBody extends StatelessWidget {
 
   Widget _option(BuildContext context, String label, bool value, bool groupValue,
       ValueChanged<bool> onChanged) {
-    return AppPressable(
-      onTap: () => onChanged(value),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 12),
-        child: Row(
-          children: <Widget>[
-            Icon(
-              groupValue == value
-                  ? Icons.radio_button_checked_rounded
-                  : Icons.radio_button_off_rounded,
-              size: AppIcon.action,
-              color: groupValue == value ? colors.accent : colors.tertiary,
+    final bool checked = groupValue == value;
+    // 整行卡片 + 0.5 描边：选中项用主色浅底和主色描边，
+    // 和设置页分组卡片是同一套「浮起来一层」的语言，不再是裸 Radio 行。
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpace.sm),
+      child: AppPressable(
+        onTap: () => onChanged(value),
+        pressedColor: AppPress.overlay(context),
+        pressedScale: 0.99,
+        pressedOpacity: 1,
+        child: Container(
+          height: AppSize.actionRow,
+          padding: const EdgeInsets.symmetric(horizontal: AppSpace.md),
+          decoration: ShapeDecoration(
+            color: checked ? colors.accentBg : colors.page,
+            shape: AppShape.outlined(
+              AppRadius.block,
+              checked ? colors.chipBorderSelected : colors.chipBorder,
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(label,
-                  style: AppText.body.copyWith(color: colors.text)),
-            ),
-          ],
+          ),
+          child: Row(
+            children: <Widget>[
+              Icon(
+                checked
+                    ? Icons.radio_button_checked_rounded
+                    : Icons.radio_button_off_rounded,
+                size: AppIcon.action,
+                color: checked ? colors.accent : colors.tertiary,
+              ),
+              const SizedBox(width: AppSpace.md),
+              Expanded(
+                child: Text(label,
+                    style: AppText.body.copyWith(color: colors.text)),
+              ),
+            ],
+          ),
         ),
       ),
     );

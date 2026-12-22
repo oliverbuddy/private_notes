@@ -116,7 +116,16 @@ pinned: true
 - **UI**：Flutter，面向 Android 手机与平板；断点 600 / 1024，内容列限宽居中。
 - **编辑内核**：`super_editor` + 小记自有 Markdown 方言（解析 / 序列化 / 摘要四端一致）。
 - **原生通道**：`xiaoji/native`（Android Kotlin）：流式 zip 打包/解压、AES-256-GCM、PBKDF2、Keystore、系统身份验证、截屏保护与 SAF 目录写入。
-- **设计 token**：圆角 block 8 / card 10 / chip 11 / thumb 6 / pill 999；字号统一 `AppFontSize`，不散落魔法值。
+- **设计 token**：圆角走 `AppRadius`（block 8 / card 16 / button 20 / chip 4 / thumb 8 / search 18 / fab 20 / pill 999），大面容器统一 `AppShape` 连续圆角，0.5dp 细描边用 `AppColors.hairline`；字号统一 `AppFontSize`，不散落魔法值。
+
+## 1.34.0 更新
+
+纯视觉打磨，交互逻辑与数据结构一行未改。
+
+- 曲线语言统一：新建按钮、应用图标、空态徽章、弹层按钮与胶囊全部改用连续圆角（squircle），散落的圆角数字收进 `AppRadius`；新增 `AppShape.outlined` 承载「淡底 + 0.5dp 细描边」。
+- 描边分层：新增 `AppColors.hairline`，深色下的分组卡片、备份页主卡与数据说明卡都补上极淡边界；数据说明从散落裸文字收成卡片，导出选项改成整行可点的带描边选项行。
+- 详情标签弹窗重点打磨：已选 / 全部两栏各有分组小标题与数量，中间一条发丝线分隔；候选胶囊改 32 高连续圆角 + 细描边，添加按钮与胶囊的按压统一走全站蒙层反馈，不再混入 Material 水波纹。
+- 首页一次性提示卡的盾牌加淡色徽章底。
 
 ## 1.33.0 更新
 

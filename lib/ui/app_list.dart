@@ -48,7 +48,11 @@ class AppListSection extends StatelessWidget {
           DecoratedBox(
             decoration: ShapeDecoration(
               color: colors.page,
-              shape: AppShape.continuous(AppRadius.card),
+              // 深色下卡片与页底只差一档纯色，补一条 0.5 发丝描边才有边界；
+              // 浅色是「灰底白卡」，靠阴影分层即可，不重复描边。
+              shape: Theme.of(context).brightness == Brightness.dark
+                  ? AppShape.outlined(AppRadius.card, colors.hairline)
+                  : AppShape.continuous(AppRadius.card),
               shadows: AppShadow.card,
             ),
             child: ClipPath(

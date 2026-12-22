@@ -29,6 +29,7 @@ class AppColors extends ThemeExtension<AppColors> {
     required this.danger,
     required this.onDanger,
     required this.inverseAccent,
+    required this.hairline,
   });
 
   /// 页面底色。
@@ -95,6 +96,13 @@ class AppColors extends ThemeExtension<AppColors> {
   /// 普通 accent 在上面只有约 2:1，这里给一组专门的反色强调。
   final Color inverseAccent;
 
+  /// 0.5dp 细描边：给「只靠纯色差分层」的表面补一条极轻的边界。
+  ///
+  /// 比 chipBorder 更淡，只负责让卡片/说明区从页底浮出来，不承担
+  /// 「可点」的语义（那是 chipBorder / chipBorderSelected 的职责）。
+  /// 深色下用同比例的白色，避免深色卡片与页底糊成一片。
+  final Color hairline;
+
   /// 悬浮按钮图标色。
   final Color fabForeground;
 
@@ -129,6 +137,7 @@ class AppColors extends ThemeExtension<AppColors> {
     danger: Color(0xFFD6341F),
     onDanger: Color(0xFFFFFFFF),
     inverseAccent: Color(0xFF8AB4FF),
+    hairline: Color(0x14182431),
   );
 
   static const AppColors dark = AppColors(
@@ -156,6 +165,7 @@ class AppColors extends ThemeExtension<AppColors> {
     danger: Color(0xFFFF6B5B),
     onDanger: Color(0xFF000000),
     inverseAccent: Color(0xFF0A4FD6),
+    hairline: Color(0x14FFFFFF),
   );
 
   /// 取当前主题的 token。拿不到扩展时退回浅色，保证 UI 永远不会崩。
@@ -186,6 +196,7 @@ class AppColors extends ThemeExtension<AppColors> {
     Color? danger,
     Color? onDanger,
     Color? inverseAccent,
+    Color? hairline,
   }) {
     return AppColors(
       page: page ?? this.page,
@@ -209,6 +220,7 @@ class AppColors extends ThemeExtension<AppColors> {
       danger: danger ?? this.danger,
       onDanger: onDanger ?? this.onDanger,
       inverseAccent: inverseAccent ?? this.inverseAccent,
+      hairline: hairline ?? this.hairline,
     );
   }
 
@@ -248,6 +260,7 @@ class AppColors extends ThemeExtension<AppColors> {
       onDanger: Color.lerp(onDanger, other.onDanger, t) ?? onDanger,
       inverseAccent:
           Color.lerp(inverseAccent, other.inverseAccent, t) ?? inverseAccent,
+      hairline: Color.lerp(hairline, other.hairline, t) ?? hairline,
     );
   }
 }
@@ -283,6 +296,24 @@ abstract final class AppRadius {
 
   /// 胶囊：版本号这类高度约 24dp 的圆角块。
   static const double pill = 999;
+
+  /// 56 尺寸的悬浮按钮：连续圆角比正圆更贴全站的 squircle 语言。
+  static const double fab = 20;
+
+  /// 弹层抓手（36 × 5）的两角。
+  static const double grabber = 2.5;
+
+  /// 提示条里「撤销」这类行内操作的按压圆角。
+  static const double snackAction = 6;
+
+  /// PIN 键盘按键 / 圆点。
+  static const double pin = 12;
+
+  /// 空态图标徽章、关于页图标徽章（64/56 尺寸）。
+  static const double badge = 20;
+
+  /// 图片角标、表格小图这类 4dp 小圆角。
+  static const double overlay = 4;
 }
 
 /// HarmonyOS 的连续圆角（与系统卡片一致）。
@@ -292,6 +323,20 @@ abstract final class AppShape {
   static ShapeBorder continuous(double radius) {
     return RoundedSuperellipseBorder(
       borderRadius: BorderRadius.circular(radius),
+    );
+  }
+
+  /// 带 0.5dp 细描边的连续圆角：填充色由 `ShapeDecoration.color` 给，
+  /// 描边由 [side] 承载 —— `ShapeDecoration` 本身没有 border 参数，
+  /// 但 [ShapeBorder] 可以带 side，两者叠加正好是「淡底 + 细边」的层次。
+  static ShapeBorder outlined(
+    double radius,
+    Color color, {
+    double width = 0.5,
+  }) {
+    return RoundedSuperellipseBorder(
+      borderRadius: BorderRadius.circular(radius),
+      side: BorderSide(color: color, width: width),
     );
   }
 }

@@ -232,7 +232,7 @@ class _CompactThumbnail extends StatelessWidget {
               decoration: BoxDecoration(
                 color: const Color(0xFF000000).withValues(alpha: 0.55),
                 borderRadius: const BorderRadius.only(
-                  topLeft: Radius.circular(4),
+                  topLeft: Radius.circular(AppRadius.overlay),
                   bottomRight: Radius.circular(AppRadius.thumb),
                 ),
               ),

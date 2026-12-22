@@ -119,8 +119,10 @@ class _AboutPageState extends State<AboutPage> {
   Widget _buildIdentity(AppColors colors) {
     return Column(
       children: <Widget>[
-        ClipRRect(
-          borderRadius: BorderRadius.circular(20),
+        ClipPath(
+          clipper: ShapeBorderClipper(
+            shape: AppShape.continuous(AppRadius.badge),
+          ),
           child: Image.asset(
             'assets/app_icon.png',
             width: 76,

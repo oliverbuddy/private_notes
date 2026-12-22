@@ -93,7 +93,7 @@ void showSnack(
             if (action != null) ...<Widget>[
               const SizedBox(width: 16),
               InkWell(
-                borderRadius: BorderRadius.circular(6),
+                borderRadius: BorderRadius.circular(AppRadius.snackAction),
                 // 与框架的 SnackBarAction 一致：先收起提示，再执行回调。
                 onTap: () {
                   _hideTimer?.cancel();

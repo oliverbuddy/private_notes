@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../models/note.dart';
 import '../theme/app_theme.dart';
 import '../ui/app_field.dart';
+import '../ui/pressable.dart';
 import '../ui/show_sheet.dart';
 import '../ui/tag_palette.dart';
 
@@ -14,6 +15,9 @@ import '../ui/tag_palette.dart';
 /// 删逗号和文字，既容易改坏又看不到候选（用户反馈）。后来改成候选区
 /// 全部混排，标签一多就得滚动着找已选项 —— 这里按主流做法分区：
 /// 已选在前、未选在后，互不打扰。
+///
+/// 视觉上两栏各自带一个 12 号分组标题、中间一条 0.5 发丝线，
+/// 胶囊与按钮都用连续圆角 + 细描边，和设置页的分组卡片同一套语言。
 Future<String?> showTagEditorSheet({
   required BuildContext context,
   required String initialText,
@@ -152,27 +156,31 @@ class _TagEditorSheetState extends State<_TagEditorSheet> {
                   const SizedBox(width: AppSpace.sm),
                   // 回车与「添加」等价；输入为空时置灰，避免误点。
                   // 用 44 方形图标按钮和输入框等高，比默认 48 高的
-                  // TextButton 更贴合这一行。
+                  // TextButton 更贴合这一行；曲线与按压都走全站统一入口。
                   ValueListenableBuilder<TextEditingValue>(
                     valueListenable: _input,
                     builder: (BuildContext context, TextEditingValue value, _) {
                       final bool enabled = value.text.trim().isNotEmpty;
-                      return IconButton(
-                        onPressed: enabled ? _addFromInput : null,
-                        tooltip: '添加标签',
-                        icon: const Icon(Icons.add_rounded),
-                        iconSize: AppIcon.action,
-                        style: IconButton.styleFrom(
-                          backgroundColor: colors.accent,
-                          foregroundColor: colors.page,
-                          disabledBackgroundColor: colors.surface2,
-                          disabledForegroundColor: colors.tertiary,
-                          minimumSize: const Size.square(44),
-                          padding: EdgeInsets.zero,
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          shape: const RoundedRectangleBorder(
-                            borderRadius: BorderRadius.all(
-                              Radius.circular(AppRadius.field),
+                      return Tooltip(
+                        message: '添加标签',
+                        child: AppPressable(
+                          onTap: enabled ? _addFromInput : null,
+                          pressedScale: 0.98,
+                          pressedOpacity: 0.9,
+                          child: Container(
+                            width: 44,
+                            height: 44,
+                            decoration: ShapeDecoration(
+                              color: enabled ? colors.accent : colors.surface2,
+                              shape: AppShape.outlined(
+                                AppRadius.field,
+                                enabled ? colors.accent : colors.hairline,
+                              ),
+                            ),
+                            child: Icon(
+                              Icons.add_rounded,
+                              size: AppIcon.action,
+                              color: enabled ? colors.page : colors.tertiary,
                             ),
                           ),
                         ),
@@ -182,16 +190,18 @@ class _TagEditorSheetState extends State<_TagEditorSheet> {
                 ],
               ),
               if (selected.isNotEmpty || available.isNotEmpty) ...<Widget>[
-                const SizedBox(height: AppSpace.lg),
+                const SizedBox(height: AppSpace.xl),
                 // 内容区限高滚动：小屏 + 键盘弹出时不会把弹层撑出屏幕，
                 // 底部按钮始终可见（不再用候选区内部的嵌套滚动）。
                 Flexible(
                   child: SingleChildScrollView(
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: <Widget>[
-                        if (selected.isNotEmpty)
+                        if (selected.isNotEmpty) ...<Widget>[
+                          _SectionLabel(label: '已选标签', colors: colors),
+                          const SizedBox(height: AppSpace.sm),
                           Wrap(
                             spacing: AppSpace.sm,
                             runSpacing: AppSpace.sm,
@@ -204,15 +214,21 @@ class _TagEditorSheetState extends State<_TagEditorSheet> {
                                 ),
                             ],
                           ),
+                        ],
                         if (available.isNotEmpty) ...<Widget>[
-                          if (selected.isNotEmpty)
+                          if (selected.isNotEmpty) ...<Widget>[
                             const SizedBox(height: AppSpace.lg),
-                          Text(
-                            '全部标签',
-                            style: TextStyle(
-                              fontSize: AppFontSize.meta,
-                              color: colors.tertiary,
+                            Divider(
+                              height: 0.5,
+                              thickness: 0.5,
+                              color: colors.divider,
                             ),
+                            const SizedBox(height: AppSpace.lg),
+                          ],
+                          _SectionLabel(
+                            label: '全部标签',
+                            count: available.length,
+                            colors: colors,
                           ),
                           const SizedBox(height: AppSpace.sm),
                           Wrap(
@@ -264,8 +280,47 @@ class _TagEditorSheetState extends State<_TagEditorSheet> {
   }
 }
 
+/// 分组小标题：12 号三级文字 + 0.2 字距，右侧可带数量，
+/// 与设置页分组标题同一节奏，让「已选 / 全部」两栏看起来是两块内容。
+class _SectionLabel extends StatelessWidget {
+  const _SectionLabel({
+    required this.label,
+    required this.colors,
+    this.count,
+  });
+
+  final String label;
+  final int? count;
+  final AppColors colors;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: <Widget>[
+        Expanded(
+          child: Text(
+            label,
+            style: AppText.caption.copyWith(
+              color: colors.tertiary,
+              letterSpacing: 0.2,
+            ),
+          ),
+        ),
+        if (count != null)
+          Text(
+            '$count',
+            style: AppText.caption.copyWith(color: colors.tertiary),
+          ),
+      ],
+    );
+  }
+}
+
 /// 候选标签 chip：已选用彩色（带 ×，点一下取消），未选用中性色
 /// （带一个该标签的颜色圆点，点一下选中）。
+///
+/// 32 高连续圆角 + 0.5 细描边，与弹层按钮、输入框共用一套曲线；
+/// 按压走 [AppPressable] 的整块蒙层，不引入 Material 水波纹。
 class _TagCandidateChip extends StatelessWidget {
   const _TagCandidateChip({
     required this.label,
@@ -281,57 +336,61 @@ class _TagCandidateChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final AppColors colors = AppColors.of(context);
     final TagTone tone = TagPalette.toneFor(label, colors);
-    return InkWell(
+    return AppPressable(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(AppRadius.chip),
+      pressedColor: AppPress.overlay(context),
+      pressedScale: 0.98,
+      pressedOpacity: 1,
       child: Container(
-        height: 28,
-        padding: EdgeInsets.only(
-          left: 9,
-          right: selected ? 7 : 9,
-        ),
-        decoration: BoxDecoration(
+        height: 32,
+        decoration: ShapeDecoration(
           color: selected ? tone.background : colors.surface2,
-          borderRadius: BorderRadius.circular(AppRadius.chip),
-          border: Border.all(
-            color: selected ? tone.border : colors.chipBorder,
-            width: 0.5,
+          shape: AppShape.outlined(
+            AppRadius.block,
+            selected ? tone.border : colors.hairline,
           ),
         ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            // 未选态留一个色点：标签颜色仍然一眼可辨，但整体是中性色。
-            if (!selected) ...<Widget>[
-              Container(
-                width: 6,
-                height: 6,
-                decoration: BoxDecoration(
-                  color: tone.foreground,
-                  shape: BoxShape.circle,
+        child: Padding(
+          padding: EdgeInsets.only(
+            left: 10,
+            right: selected ? 8 : 10,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              // 未选态留一个色点：标签颜色仍然一眼可辨，但整体是中性色。
+              if (!selected) ...<Widget>[
+                Container(
+                  width: 6,
+                  height: 6,
+                  decoration: BoxDecoration(
+                    color: tone.foreground,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                const SizedBox(width: 6),
+              ],
+              Text(
+                '#$label',
+                style: TextStyle(
+                  fontSize: AppFontSize.label,
+                  height: 1,
+                  letterSpacing: 0.1,
+                  color: selected ? tone.foreground : colors.secondary,
+                  fontWeight:
+                      selected ? AppWeight.medium : AppWeight.regular,
                 ),
               ),
-              const SizedBox(width: 5),
+              if (selected) ...<Widget>[
+                const SizedBox(width: 5),
+                Icon(
+                  Icons.close_rounded,
+                  size: AppIcon.badge,
+                  color: tone.foreground.withValues(alpha: 0.8),
+                ),
+              ],
             ],
-            Text(
-              '#$label',
-              style: TextStyle(
-                fontSize: AppFontSize.label,
-                height: 1,
-                color: selected ? tone.foreground : colors.secondary,
-                fontWeight:
-                    selected ? AppWeight.medium : AppWeight.regular,
-              ),
-            ),
-            if (selected) ...<Widget>[
-              const SizedBox(width: 4),
-              Icon(
-                Icons.close_rounded,
-                size: AppIcon.badge,
-                color: tone.foreground.withValues(alpha: 0.8),
-              ),
-            ],
-          ],
+          ),
         ),
       ),
     );

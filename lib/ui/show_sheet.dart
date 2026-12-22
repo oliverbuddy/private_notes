@@ -68,7 +68,7 @@ Future<T?> showXiaojiSheet<T>({
               margin: const EdgeInsets.only(top: 6, bottom: 8),
               decoration: BoxDecoration(
                 color: colors.text.withValues(alpha: 0.22),
-                borderRadius: BorderRadius.circular(2.5),
+                borderRadius: BorderRadius.circular(AppRadius.grabber),
               ),
             ),
           ),

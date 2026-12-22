@@ -32,12 +32,15 @@ class AppEmptyState extends StatelessWidget {
             Container(
               width: 64,
               height: 64,
-              decoration: BoxDecoration(
+              decoration: ShapeDecoration(
                 // 用「卡片底 + 细描边」而不是 surface2：标签页/回收站/主页
                 // 搜索态的页底本身就是 surface2 同色，纯色块会完全看不见。
                 color: colors.page,
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: colors.chipBorder, width: 0.8),
+                shape: AppShape.outlined(
+                  AppRadius.badge,
+                  colors.chipBorder,
+                  width: 0.8,
+                ),
               ),
               child: Icon(icon, size: 26, color: colors.tertiary),
             ),

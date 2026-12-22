@@ -810,7 +810,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         // 不占用列表高度；搜索态隐藏，避免和键盘抢位置。
         floatingActionButton: _searchMode
             ? null
-            // iOS 圆形浮动按钮：蓝色填充 + 轻投影，按下缩到 92%。
+            // 蓝色浮动按钮：与全站卡片/按钮同用连续圆角，按下缩到 95%。
             : Padding(
                 padding: EdgeInsets.only(right: fabEndInset),
                 child: Tooltip(
@@ -822,10 +822,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                     child: Container(
                       width: 56,
                       height: 56,
-                      decoration: BoxDecoration(
+                      decoration: ShapeDecoration(
                         color: colors.fabBackground,
-                        shape: BoxShape.circle,
-                        boxShadow: AppShadow.floating,
+                        shape: AppShape.continuous(AppRadius.fab),
+                        shadows: AppShadow.floating,
                       ),
                       child: Icon(
                         // 实色圆底上用实心笔（与 Gmail 新建按钮同一处理）：
@@ -1064,9 +1064,19 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             children: <Widget>[
               Row(
                 children: <Widget>[
-                  Icon(Icons.shield_outlined,
-                      size: AppIcon.inline, color: colors.secondary),
-                  const SizedBox(width: 8),
+                  // 盾牌放进淡色徽章：图标不再是一根细线飘在白卡上，
+                  // 与「设置里的分组卡片 / 空态徽章」共用同一套层次。
+                  Container(
+                    width: 28,
+                    height: 28,
+                    decoration: ShapeDecoration(
+                      color: colors.accentBg,
+                      shape: AppShape.continuous(AppRadius.block),
+                    ),
+                    child: Icon(Icons.shield_outlined,
+                        size: AppIcon.inline, color: colors.accent),
+                  ),
+                  const SizedBox(width: 10),
                   Expanded(
                     child: Text(
                       '数据只存在这台手机',

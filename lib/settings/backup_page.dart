@@ -616,9 +616,15 @@ class _BackupPageState extends State<BackupPage> {
                     children: <Widget>[
                       Container(
                         padding: const EdgeInsets.all(AppSpace.lg),
-                        decoration: BoxDecoration(
+                        // 主操作卡与下面的分组卡同用 16 连续圆角 + 0.5 描边：
+                        // 之前 8dp 普通圆角在深色下边界发糊、与分组卡不同族。
+                        decoration: ShapeDecoration(
                           color: colors.page,
-                          borderRadius: BorderRadius.circular(AppRadius.block),
+                          shape: AppShape.outlined(
+                            AppRadius.card,
+                            colors.hairline,
+                          ),
+                          shadows: AppShadow.card,
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -724,15 +730,33 @@ class _BackupPageState extends State<BackupPage> {
         Padding(
           padding: const EdgeInsets.only(left: AppSpace.lg, bottom: 6),
           child: Text('数据说明',
-              style: AppText.caption.copyWith(color: colors.secondary)),
+              style: AppText.caption.copyWith(
+                color: colors.secondary,
+                letterSpacing: 0.2,
+              )),
         ),
-        _note(colors, '存放位置',
-            '数据与备份都在本机，卸载会一起删除；换机请「导出到文件」。'),
-        if (lockedCount > 0)
-          _note(colors, '锁定笔记',
-              '外置备份与默认导出不含；应用内备份只含密文，卸载后无法解密。'),
-        _note(colors, '保留策略',
-            '自动 2 份 / 手动 3 份 / 恢复前快照 3 份，外置 3 份。'),
+        // 说明收进带 0.5 描边的卡片：与上面的分组卡片同一种「浮起来」的
+        // 层次，不再是一段散落在页底上的脚注。
+        Container(
+          decoration: ShapeDecoration(
+            color: colors.page,
+            shape: AppShape.outlined(AppRadius.card, colors.hairline),
+            shadows: AppShadow.card,
+          ),
+          padding: const EdgeInsets.symmetric(vertical: AppSpace.md),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              _note(colors, '存放位置',
+                  '数据与备份都在本机，卸载会一起删除；换机请「导出到文件」。'),
+              if (lockedCount > 0)
+                _note(colors, '锁定笔记',
+                    '外置备份与默认导出不含；应用内备份只含密文，卸载后无法解密。'),
+              _note(colors, '保留策略',
+                  '自动 2 份 / 手动 3 份 / 恢复前快照 3 份，外置 3 份。'),
+            ],
+          ),
+        ),
       ],
     );
   }
@@ -783,19 +807,11 @@ class _ExportResultSheet extends StatelessWidget {
                     height: 1.7,
                     color: colors.secondary)),
             const SizedBox(height: 20),
-            SizedBox(
-              width: double.infinity,
-              height: AppSize.button,
-              child: TextButton(
-                onPressed: () => Navigator.of(context).pop(),
-                style: TextButton.styleFrom(
-                  backgroundColor: colors.surface2,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(AppRadius.button),
-                  ),
-                ),
-                child: const Text('好'),
-              ),
+            AppSheetButton(
+              label: '好',
+              background: colors.surface2,
+              foreground: colors.accent,
+              onTap: () => Navigator.of(context).pop(),
             ),
           ],
         ),

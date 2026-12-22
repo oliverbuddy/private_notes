@@ -186,7 +186,7 @@ class _LongImageBadge extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
       decoration: BoxDecoration(
         color: Colors.black.withValues(alpha: 0.55),
-        borderRadius: BorderRadius.circular(4),
+        borderRadius: BorderRadius.circular(AppRadius.overlay),
       ),
       child: const Row(
         mainAxisSize: MainAxisSize.min,
