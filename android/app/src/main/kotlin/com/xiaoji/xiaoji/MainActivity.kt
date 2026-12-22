@@ -6,7 +6,10 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.res.Configuration
+import android.app.UiModeManager
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -21,6 +24,7 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import org.json.JSONObject
 
 /**
  * 原生桥接：
@@ -51,6 +55,9 @@ class MainActivity : FlutterActivity() {
         // 必须在 super.onCreate 之前读，super 之后 intent 可能已被引擎消费。
         pendingAction = intent?.getStringExtra(EXTRA_ACTION)
         super.onCreate(savedInstanceState)
+        // 启动窗口底色按 settings.json 的主题/密度设置，而不是只跟随系统
+        // uiMode：App 主题与系统相反时，冷启动也不会先闪一下另一种底色。
+        applyWindowBackgroundFromSettings()
         handleShareIntent(intent)
         handleOpenDocumentIntent(intent)
         // 手势导航：页面已铺到系统栏后面，但导航栏底色默认是主题黑，
@@ -116,6 +123,12 @@ class MainActivity : FlutterActivity() {
                     // 退到后台则保留进程与页面状态，和主流 App 一致。
                     "moveTaskToBack" -> {
                         result.success(moveTaskToBack(true))
+                    }
+                    // 把主题偏好同步给系统应用级夜间模式（API 31+）：
+                    // 系统会持久化并在下次冷启动的启动画面/资源限定符里生效。
+                    "setAppNightMode" -> {
+                        setAppNightMode(call.argument<String>("mode"))
+                        result.success(null)
                     }
                     "consumeSharedContent" -> {
                         result.success(pendingShare)
@@ -971,10 +984,86 @@ class MainActivity : FlutterActivity() {
         return uri.lastPathSegment?.substringAfterLast('/') ?: FALLBACK_MARKDOWN_NAME
     }
 
+    /**
+     * 启动窗口底色：按 settings.json 里的主题/密度取与 App 首页一致的色值。
+     *
+     * 资源限定符只能跟随系统 uiMode，而 App 主题由 settings.themeMode 决定；
+     * 两者相反时（例如系统浅色、App 深色）启动窗口会闪一下。这里在
+     * onCreate 里直接覆盖窗口背景；API 31+ 另由 [setAppNightMode] 把
+     * 应用级夜间模式交给系统持久化，启动画面也一起跟随。
+     */
+    private fun applyWindowBackgroundFromSettings() {
+        try {
+            window.setBackgroundDrawable(ColorDrawable(launchBackgroundColor()))
+        } catch (error: Exception) {
+            Log.w("XiaojiTheme", "设置启动窗口底色失败", error)
+        }
+    }
+
+    /** 与 Dart 侧 AppColors / ListDensity 的首页底色保持一致。 */
+    private fun launchBackgroundColor(): Int {
+        return try {
+            val file = File(getDir("flutter", Context.MODE_PRIVATE), "Xiaoji/settings.json")
+            if (!file.exists()) {
+                return resources.getColor(R.color.launch_background, theme)
+            }
+            val json = JSONObject(file.readText())
+            val themeMode = json.optString("theme", "system")
+            val systemDark = (resources.configuration.uiMode and
+                Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+            val dark = when (themeMode) {
+                "dark" -> true
+                "light" -> false
+                else -> systemDark
+            }
+            val compact = json.optString("density", "comfortable") == "compact"
+            when {
+                dark && compact -> 0xFF1A1A1A.toInt()
+                dark -> 0xFF000000.toInt()
+                compact -> 0xFFFFFFFF.toInt()
+                else -> 0xFFF1F3F5.toInt()
+            }
+        } catch (error: Exception) {
+            Log.w("XiaojiTheme", "读取启动底色失败", error)
+            resources.getColor(R.color.launch_background, theme)
+        }
+    }
+
+    /**
+     * 把 App 的主题偏好同步成 Android 应用级夜间模式（API 31+）。
+     *
+     * 系统会持久化该值，并应用到下次冷启动的启动画面与资源限定符；
+     * 低版本保持系统默认（启动窗口底色已由 [applyWindowBackgroundFromSettings]
+     * 覆盖）。
+     */
+    private fun setAppNightMode(mode: String?) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            return
+        }
+        val target = when (mode) {
+            "light" -> UiModeManager.MODE_NIGHT_NO
+            "dark" -> UiModeManager.MODE_NIGHT_YES
+            else -> UiModeManager.MODE_NIGHT_AUTO
+        }
+        try {
+            val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            if (prefs.getInt(KEY_APP_NIGHT_MODE, Int.MIN_VALUE) == target) {
+                return
+            }
+            val manager = getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager ?: return
+            manager.setApplicationNightMode(target)
+            prefs.edit().putInt(KEY_APP_NIGHT_MODE, target).apply()
+        } catch (error: Exception) {
+            Log.w("XiaojiTheme", "同步应用夜间模式失败", error)
+        }
+    }
+
     companion object {
         private const val CHANNEL = "xiaoji/shortcuts"
         private const val NATIVE_CHANNEL = "xiaoji/native"
         private const val CLIPBOARD_CHANNEL = "xiaoji/clipboard"
+        private const val PREFS_NAME = "xiaoji_theme"
+        private const val KEY_APP_NIGHT_MODE = "app_night_mode"
 
         /** 快捷方式 / 桌面小组件带过来的动作 extra。 */
         const val EXTRA_ACTION = "xiaoji.action"

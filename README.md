@@ -118,6 +118,14 @@ pinned: true
 - **原生通道**：`xiaoji/native`（Android Kotlin）：流式 zip 打包/解压、AES-256-GCM、PBKDF2、Keystore、系统身份验证、截屏保护与 SAF 目录写入。
 - **设计 token**：圆角走 `AppRadius`（block 8 / card 16 / button 20 / chip 4 / thumb 8 / search 18 / fab 20 / pill 999），大面容器统一 `AppShape` 连续圆角，0.5dp 细描边用 `AppColors.hairline`；字号统一 `AppFontSize`，不散落魔法值。
 
+## 1.36.0 更新
+
+- **删除项不再「像选中」**：动作菜单的删除项去掉淡红描边卡与红色图标徽底（那套「淡底 + 描边」与选中项是同一视觉语言），只保留红色文字/图标警示，与上一项仍用空隙隔开防误触。
+- **标签与搜索统一精修**：标签筛选弹层标题改为 `sheetTitle`，筛选 chip 与标签弹层共用 32 高连续圆角 + 色点/× 候选胶囊（点已选项取消筛选）；「管理」、搜索框清除/取消、标签管理行尾与合并弹层全部改用 `AppPressable` / `AppIconButton`，搜索框改连续圆角描边，不再出现 `InkWell` / `TextButton` / 原生 `IconButton` 水波纹。
+- **大图转场去重影**：转场期间只绘制飞行图层，查看器本页在转场结束后才接管；飞行图层与查看器复用同一 `cacheWidth` 解码，全尺寸原图在转场结束后后台替换（`gaplessPlayback` 不闪白），矩形、圆角与背景遮罩统一走 `easeOutCubic`，下滑关闭背景不再跳变。
+- **启动白屏与闪屏修复**：`main()` 先 `runApp` 启动底色页，再异步读库/建索引/消费快捷方式，不再阻塞首帧；Android 启动窗口按 `settings.json` 的主题与密度取色，API 31+ 同步应用级夜间模式持久化，系统启动画面也跟随 App 主题；启动底色资源与 `AppColors` 对齐。
+- **验证**：`flutter analyze` 零问题；全量 801 项测试通过；Android 14 模拟器实测首页、标签筛选/管理、搜索、深色冷启动与大图查看正常。
+
 ## 1.35.1 更新
 
 修复 1.35.0 无法覆盖安装的问题，无功能变化。

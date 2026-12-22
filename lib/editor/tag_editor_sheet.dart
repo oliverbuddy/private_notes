@@ -5,7 +5,7 @@ import '../theme/app_theme.dart';
 import '../ui/app_field.dart';
 import '../ui/pressable.dart';
 import '../ui/show_sheet.dart';
-import '../ui/tag_palette.dart';
+import '../ui/tag_chip.dart';
 
 /// 详情页「编辑标签」弹层：输入框只负责**新增**，已选标签单独一栏
 /// 以彩色胶囊呈现（点一下取消），未选标签在「全部标签」里以中性胶囊
@@ -207,7 +207,7 @@ class _TagEditorSheetState extends State<_TagEditorSheet> {
                             runSpacing: AppSpace.sm,
                             children: <Widget>[
                               for (final String tag in selected)
-                                _TagCandidateChip(
+                                TagCandidateChip(
                                   label: tag,
                                   selected: true,
                                   onTap: () => _toggle(tag),
@@ -236,7 +236,7 @@ class _TagEditorSheetState extends State<_TagEditorSheet> {
                             runSpacing: AppSpace.sm,
                             children: <Widget>[
                               for (final String tag in available)
-                                _TagCandidateChip(
+                                TagCandidateChip(
                                   label: tag,
                                   selected: false,
                                   onTap: () => _toggle(tag),
@@ -312,87 +312,6 @@ class _SectionLabel extends StatelessWidget {
             style: AppText.caption.copyWith(color: colors.tertiary),
           ),
       ],
-    );
-  }
-}
-
-/// 候选标签 chip：已选用彩色（带 ×，点一下取消），未选用中性色
-/// （带一个该标签的颜色圆点，点一下选中）。
-///
-/// 32 高连续圆角 + 0.5 细描边，与弹层按钮、输入框共用一套曲线；
-/// 按压走 [AppPressable] 的整块蒙层，不引入 Material 水波纹。
-class _TagCandidateChip extends StatelessWidget {
-  const _TagCandidateChip({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final AppColors colors = AppColors.of(context);
-    final TagTone tone = TagPalette.toneFor(label, colors);
-    return AppPressable(
-      onTap: onTap,
-      pressedColor: AppPress.overlay(context),
-      pressedScale: 0.98,
-      pressedOpacity: 1,
-      child: Container(
-        height: 32,
-        decoration: ShapeDecoration(
-          color: selected ? tone.background : colors.surface2,
-          shape: AppShape.outlined(
-            AppRadius.block,
-            selected ? tone.border : colors.hairline,
-          ),
-        ),
-        child: Padding(
-          padding: EdgeInsets.only(
-            left: 10,
-            right: selected ? 8 : 10,
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              // 未选态留一个色点：标签颜色仍然一眼可辨，但整体是中性色。
-              if (!selected) ...<Widget>[
-                Container(
-                  width: 6,
-                  height: 6,
-                  decoration: BoxDecoration(
-                    color: tone.foreground,
-                    shape: BoxShape.circle,
-                  ),
-                ),
-                const SizedBox(width: 6),
-              ],
-              Text(
-                '#$label',
-                style: TextStyle(
-                  fontSize: AppFontSize.label,
-                  height: 1,
-                  letterSpacing: 0.1,
-                  color: selected ? tone.foreground : colors.secondary,
-                  fontWeight:
-                      selected ? AppWeight.medium : AppWeight.regular,
-                ),
-              ),
-              if (selected) ...<Widget>[
-                const SizedBox(width: 5),
-                Icon(
-                  Icons.close_rounded,
-                  size: AppIcon.badge,
-                  color: tone.foreground.withValues(alpha: 0.8),
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
     );
   }
 }

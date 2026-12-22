@@ -123,6 +123,80 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets('转场期间只有飞行图层一张图，遮罩与位移共用 easeOutCubic', (
+    WidgetTester tester,
+  ) async {
+    final Directory temp = Directory.systemTemp.createTempSync('xiaoji_ghost_');
+    addTearDown(() {
+      if (temp.existsSync()) {
+        temp.deleteSync(recursive: true);
+      }
+    });
+    final File file = File('${temp.path}/tiny.png')
+      ..writeAsBytesSync(base64Decode(_tinyPngBase64));
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: Builder(
+          builder: (BuildContext context) => Scaffold(
+            body: Center(
+              child: TextButton(
+                onPressed: () {
+                  Navigator.of(context).push(
+                    buildImageViewerRoute(
+                      sourceRect: const Rect.fromLTWH(20, 20, 120, 120),
+                      absolutePath: file.path,
+                      flightCacheWidth: 800,
+                    ),
+                  );
+                },
+                child: const Text('打开'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('打开'));
+    await tester.pump();
+    // 转场进行到一半（300ms 的 50%）。
+    await tester.pump(const Duration(milliseconds: 150));
+
+    // 只有飞行图层这一张图：查看器本页在转场期间不绘制，不会出现第二张
+    // 位置不同的图造成重影；也不存在全尺寸 FileImage 在动画中途解码。
+    final List<Image> images =
+        tester.widgetList<Image>(find.byType(Image)).toList();
+    expect(images, hasLength(1));
+    expect(images.single.image, isA<ResizeImage>());
+    expect(find.byType(InteractiveViewer), findsNothing);
+
+    // 背景遮罩透明度走 easeOutCubic(0.5) ≈ 0.875，而不是线性的 0.5。
+    final double expectedAlpha = Curves.easeOutCubic.transform(0.5);
+    final Iterable<ColoredBox> boxes =
+        tester.widgetList<ColoredBox>(find.byType(ColoredBox));
+    expect(
+      boxes.any(
+        (ColoredBox box) =>
+            (box.color.a - expectedAlpha).abs() < 0.08 &&
+            box.color.r == 0 &&
+            box.color.g == 0 &&
+            box.color.b == 0,
+      ),
+      isTrue,
+      reason: '遮罩透明度应跟矩形同曲线（期望约 $expectedAlpha）',
+    );
+
+    // 转场结束：飞行图层撤掉，查看器接管画面（只剩一张图）。
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump();
+    expect(find.byType(InteractiveViewer), findsOneWidget);
+    expect(find.byType(Image), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('详情图片框：用文件头拿真实比例（不再整图解码）', (
     WidgetTester tester,
   ) async {

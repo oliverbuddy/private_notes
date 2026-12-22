@@ -9,6 +9,16 @@ import '../../theme/app_theme.dart';
 import '../../ui/show_sheet.dart';
 import '../block.dart';
 
+/// 下滑关闭时背景从 1 淡到 0.15 所需的拖动距离。
+const double _kBackdropFadeSpan = 300;
+
+/// 拖动距离对应的背景不透明度：图片查看器与飞行图层共用同一条公式，
+/// 松手 pop 时背景不会突然跳回全黑。
+double _backdropFadeFor(double dragDistance) {
+  final double progress = (dragDistance / _kBackdropFadeSpan).clamp(0.0, 1.0);
+  return 1.0 - progress * 0.85;
+}
+
 /// 图片块：宽度撑满、圆角 8、按原始宽高比自适应。
 ///
 /// 用 `Image.file` + `BoxFit.fitWidth` 让高度由图片自身比例决定 ——
@@ -101,8 +111,9 @@ class ImageBlockView extends StatelessWidget {
 /// 按下位置用 `Listener` 记录（原始指针事件不参与竞技场），把识别前被
 /// 吃掉的滑移补回来，保证「图随手走」不漏前 36px。
 ///
-/// 出入场由 [buildImageViewerRoute] 的飞行转场负责：本页背景与图片
-/// 透明度跟随路由动画（0 = 全透明，把画面让给飞行图层）。
+/// 出入场由 [buildImageViewerRoute] 的飞行转场负责：转场期间由飞行图层
+/// 独占画面，本页只在转场结束后显示 —— 否则两张位置不同的图叠在一起
+/// 会出现重影。
 class ImageViewerPage extends StatefulWidget {
   const ImageViewerPage({
     super.key,
@@ -111,6 +122,8 @@ class ImageViewerPage extends StatefulWidget {
     this.dragScale,
     this.alt = '',
     this.onDelete,
+    this.flightCacheWidth,
+    this.routeAnimation,
   });
 
   final String absolutePath;
@@ -128,6 +141,13 @@ class ImageViewerPage extends StatefulWidget {
   /// 在查看器里确认删除后调用（此时查看器已 pop，编辑页负责删块）。
   final VoidCallback? onDelete;
 
+  /// 与飞行图层一致的解码宽度。转场期间先用这份已在 ImageCache 里的
+  /// 像素，转场结束后再在后台换成全尺寸原图。
+  final int? flightCacheWidth;
+
+  /// 路由转场动画：只有它完成（或直接独立使用本页时为 null）才显示内容。
+  final Animation<double>? routeAnimation;
+
   @override
   State<ImageViewerPage> createState() => _ImageViewerPageState();
 }
@@ -144,9 +164,6 @@ class _ImageViewerPageState extends State<ImageViewerPage>
 
   /// 双击最大缩放。
   static const double _doubleTapScale = 2.5;
-
-  /// 拖动满这个像素距离，背景从 1 渐变到 0.5。
-  static const double _backdropFadeSpan = 300;
 
   final TransformationController _transform = TransformationController();
   late final AnimationController _zoomController = AnimationController(
@@ -194,17 +211,43 @@ class _ImageViewerPageState extends State<ImageViewerPage>
   ImageProvider? _provider;
   ImageStream? _stream;
   ImageStreamListener? _listener;
+  ImageStream? _fullStream;
+  ImageStreamListener? _fullListener;
+  bool _fullRequested = false;
 
   @override
   void initState() {
     super.initState();
     _transform.addListener(_onTransformChanged);
     _settleController.addStatusListener(_onSettleStatus);
-    final FileImage provider = FileImage(File(widget.absolutePath));
-    _provider = provider;
+    final FileImage file = FileImage(File(widget.absolutePath));
+    final int? cacheWidth = widget.flightCacheWidth;
+    // 转场期间沿用飞行图层的解码结果（正文图片已在 ImageCache 里），
+    // 避免全尺寸原图在动画中途解码完「突然冒出来」并掉帧；转场结束后
+    // 再在后台换成全尺寸原图，双击放大仍有完整细节。
+    ImageProvider initial = file;
+    if (cacheWidth != null) {
+      initial = ResizeImage(file, width: cacheWidth);
+    }
+    _provider = initial;
     _listener = ImageStreamListener(_onImageInfo, onError: (_, __) {});
-    _stream = provider.resolve(ImageConfiguration.empty)
+    _stream = initial.resolve(ImageConfiguration.empty)
       ..addListener(_listener!);
+    final Animation<double>? routeAnimation = widget.routeAnimation;
+    if (routeAnimation == null) {
+      _startFullResolution();
+    } else {
+      routeAnimation.addStatusListener(_onRouteStatus);
+      if (routeAnimation.status == AnimationStatus.completed) {
+        _startFullResolution();
+      }
+    }
+  }
+
+  void _onRouteStatus(AnimationStatus status) {
+    if (status == AnimationStatus.completed) {
+      _startFullResolution();
+    }
   }
 
   void _onImageInfo(ImageInfo info, bool synchronousCall) {
@@ -219,11 +262,52 @@ class _ImageViewerPageState extends State<ImageViewerPage>
     setState(() => _imageSize = size);
   }
 
+  /// 转场结束后在后台解码全尺寸原图，就绪后再替换显示（gaplessPlayback
+  /// 让替换过程不闪白、不跳变）。
+  void _startFullResolution() {
+    if (_fullRequested || widget.flightCacheWidth == null) {
+      return;
+    }
+    _fullRequested = true;
+    final FileImage full = FileImage(File(widget.absolutePath));
+    final ImageStream stream = full.resolve(ImageConfiguration.empty);
+    _fullStream = stream;
+    _fullListener = ImageStreamListener(
+      (ImageInfo info, bool synchronousCall) {
+        final Size size = Size(
+          info.image.width.toDouble(),
+          info.image.height.toDouble(),
+        );
+        info.dispose();
+        _detachFullStream();
+        if (!mounted) {
+          return;
+        }
+        setState(() {
+          _provider = full;
+          _imageSize = size;
+        });
+      },
+      onError: (_, __) => _detachFullStream(),
+    );
+    stream.addListener(_fullListener!);
+  }
+
+  void _detachFullStream() {
+    if (_fullStream != null && _fullListener != null) {
+      _fullStream!.removeListener(_fullListener!);
+    }
+    _fullStream = null;
+    _fullListener = null;
+  }
+
   @override
   void dispose() {
     if (_stream != null && _listener != null) {
       _stream!.removeListener(_listener!);
     }
+    _detachFullStream();
+    widget.routeAnimation?.removeStatusListener(_onRouteStatus);
     _transform.removeListener(_onTransformChanged);
     _zoomController.stop();
     _settleController.stop();
@@ -399,7 +483,7 @@ class _ImageViewerPageState extends State<ImageViewerPage>
     setState(() {
       _dragOffset += delta;
       final double progress =
-          (_dragOffset.distance / _backdropFadeSpan).clamp(0.0, 1.0);
+          (_dragOffset.distance / _kBackdropFadeSpan).clamp(0.0, 1.0);
       _dragScale = 1 - progress * 0.25;
     });
     // 同步给路由的飞行图层：松手 pop 时从当前位置/比例飞回缩略图。
@@ -468,14 +552,12 @@ class _ImageViewerPageState extends State<ImageViewerPage>
 
   @override
   Widget build(BuildContext context) {
-    final double progress =
-        (_dragOffset.distance / _backdropFadeSpan).clamp(0.0, 1.0);
     // 下滑时背景一路淡到接近透明（不是只淡到 50%），图片同时轻微缩小，
     // 松手到阈值后画面已经「退到后面」，pop 不会显得突兀 —— 微信大图同款。
-    final double dragFade = 1.0 - progress * 0.85;
-    // 路由动画（0→1）：飞行转场期间本页整体透明，把画面让给飞行图层；
-    // 转场结束后本页不透明，拖动淡出照常由 dragFade 控制。
-    final Animation<double>? routeAnimation = ModalRoute.of(context)?.animation;
+    final double dragFade = _backdropFadeFor(_dragOffset.distance);
+    // 路由动画：转场期间由飞行图层独占画面，本页不绘制内容；转场结束
+    // 后一次性接管，拖动淡出照常由 dragFade 控制。
+    final Animation<double>? routeAnimation = widget.routeAnimation;
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       // 图片查看页是黑底，状态栏必须用白色图标；否则浅色主题下
@@ -492,127 +574,132 @@ class _ImageViewerPageState extends State<ImageViewerPage>
         body: AnimatedBuilder(
           animation: routeAnimation ?? kAlwaysCompleteAnimation,
           builder: (BuildContext context, Widget? _) {
-            final double routeOpacity = routeAnimation?.value ?? 1.0;
+            // 转场进行中（进场淡入 / 退场飞回）只画飞行图层：本页先不画
+            // 内容，避免两张位置不同的图叠在一起出现重影。
+            if (routeAnimation != null &&
+                routeAnimation.status != AnimationStatus.completed) {
+              return const SizedBox.shrink();
+            }
             return ColoredBox(
-              color: Colors.black.withValues(alpha: routeOpacity * dragFade),
-              child: Opacity(
-                opacity: routeOpacity,
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: _toggleTopBar,
-                  onDoubleTapDown: (details) =>
-                      _doubleTapPosition = details.localPosition,
-                  onDoubleTap: _handleDoubleTap,
-                  onLongPress: _confirmDelete,
-                  // 拖动不在这里接：PanGestureRecognizer 和 InteractiveViewer
-                  // 内的 ScaleGestureRecognizer 同阈值抢竞技场必输（详见类注释）。
-                  child: Listener(
-                    onPointerDown: _handlePointerDown,
-                    child: Stack(
-                      children: <Widget>[
-                        Transform.translate(
-                          offset: _dragOffset,
-                          child: Transform.scale(
-                            scale: _dragScale,
-                            child: LayoutBuilder(
-                              builder: (BuildContext context,
-                                  BoxConstraints constraints) {
-                                // 视口必须是整屏：之前 Image 放在 Center 里按自身
-                                // 尺寸参与布局，InteractiveViewer 的视口就只有图片
-                                // 那么大 —— 双击放大后图片会被这块小视口裁掉一部分
-                                // （用户实测「放大后不能全屏展示」）。
-                                final Size viewport = Size(
-                                  constraints.maxWidth.isFinite
-                                      ? constraints.maxWidth
-                                      : MediaQuery.sizeOf(context).width,
-                                  constraints.maxHeight.isFinite
-                                      ? constraints.maxHeight
-                                      : MediaQuery.sizeOf(context).height,
-                                );
-                                _viewportSize = viewport;
-                                return InteractiveViewer(
-                                  transformationController: _transform,
-                                  minScale: 1,
-                                  maxScale: 4,
-                                  // 拖动 / 捏合都由它的手势驱动：它内部的
-                                  // ScaleGestureRecognizer 就是竞技场赢家，
-                                  // 外面再接 pan 只会拿到 0 事件。
-                                  onInteractionStart: _handleInteractionStart,
-                                  onInteractionUpdate: _handleInteractionUpdate,
-                                  onInteractionEnd: _handleInteractionEnd,
-                                  child: SizedBox(
-                                    width: viewport.width,
-                                    height: viewport.height,
-                                    child: _provider == null
-                                        ? const SizedBox.shrink()
-                                        : Image(
-                                            image: _provider!,
-                                            fit: BoxFit.contain,
-                                            errorBuilder:
-                                                (context, error, stackTrace) =>
-                                                    const Center(
-                                              child: Text(
-                                                '图片已丢失',
-                                                style: TextStyle(
-                                                  color: Colors.white70,
-                                                  fontSize: AppFontSize.label,
-                                                ),
+              color: Colors.black.withValues(alpha: dragFade),
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: _toggleTopBar,
+                onDoubleTapDown: (details) =>
+                    _doubleTapPosition = details.localPosition,
+                onDoubleTap: _handleDoubleTap,
+                onLongPress: _confirmDelete,
+                // 拖动不在这里接：PanGestureRecognizer 和 InteractiveViewer
+                // 内的 ScaleGestureRecognizer 同阈值抢竞技场必输（详见类注释）。
+                child: Listener(
+                  onPointerDown: _handlePointerDown,
+                  child: Stack(
+                    children: <Widget>[
+                      Transform.translate(
+                        offset: _dragOffset,
+                        child: Transform.scale(
+                          scale: _dragScale,
+                          child: LayoutBuilder(
+                            builder: (BuildContext context,
+                                BoxConstraints constraints) {
+                              // 视口必须是整屏：之前 Image 放在 Center 里按自身
+                              // 尺寸参与布局，InteractiveViewer 的视口就只有图片
+                              // 那么大 —— 双击放大后图片会被这块小视口裁掉一部分
+                              // （用户实测「放大后不能全屏展示」）。
+                              final Size viewport = Size(
+                                constraints.maxWidth.isFinite
+                                    ? constraints.maxWidth
+                                    : MediaQuery.sizeOf(context).width,
+                                constraints.maxHeight.isFinite
+                                    ? constraints.maxHeight
+                                    : MediaQuery.sizeOf(context).height,
+                              );
+                              _viewportSize = viewport;
+                              return InteractiveViewer(
+                                transformationController: _transform,
+                                minScale: 1,
+                                maxScale: 4,
+                                // 拖动 / 捏合都由它的手势驱动：它内部的
+                                // ScaleGestureRecognizer 就是竞技场赢家，
+                                // 外面再接 pan 只会拿到 0 事件。
+                                onInteractionStart: _handleInteractionStart,
+                                onInteractionUpdate: _handleInteractionUpdate,
+                                onInteractionEnd: _handleInteractionEnd,
+                                child: SizedBox(
+                                  width: viewport.width,
+                                  height: viewport.height,
+                                  child: _provider == null
+                                      ? const SizedBox.shrink()
+                                      : Image(
+                                          image: _provider!,
+                                          fit: BoxFit.contain,
+                                          // 全尺寸原图在后台解码完成前保持
+                                          // 当前已解码帧，替换时不闪白、不跳变。
+                                          gaplessPlayback: true,
+                                          errorBuilder:
+                                              (context, error, stackTrace) =>
+                                                  const Center(
+                                            child: Text(
+                                              '图片已丢失',
+                                              style: TextStyle(
+                                                color: Colors.white70,
+                                                fontSize: AppFontSize.label,
                                               ),
                                             ),
                                           ),
-                                  ),
-                                );
-                              },
-                            ),
+                                        ),
+                                ),
+                              );
+                            },
                           ),
                         ),
-                        Positioned(
-                          top: 0,
-                          left: 0,
-                          right: 0,
-                          child: SafeArea(
-                            bottom: false,
-                            child: AnimatedOpacity(
-                              opacity: _topBarVisible ? 1 : 0,
-                              duration: const Duration(milliseconds: 200),
-                              child: IgnorePointer(
-                                ignoring: !_topBarVisible,
-                                child: Padding(
-                                  padding:
-                                      const EdgeInsets.fromLTRB(4, 4, 16, 0),
-                                  child: Row(
-                                    children: <Widget>[
-                                      IconButton(
-                                        onPressed: () =>
-                                            Navigator.of(context).maybePop(),
-                                        icon: const Icon(
-                                          Icons.close_rounded,
-                                          color: Colors.white,
-                                          size: AppIcon.action,
+                      ),
+                      Positioned(
+                        top: 0,
+                        left: 0,
+                        right: 0,
+                        child: SafeArea(
+                          bottom: false,
+                          child: AnimatedOpacity(
+                            opacity: _topBarVisible ? 1 : 0,
+                            duration: const Duration(milliseconds: 200),
+                            child: IgnorePointer(
+                              ignoring: !_topBarVisible,
+                              child: Padding(
+                                padding:
+                                    const EdgeInsets.fromLTRB(4, 4, 16, 0),
+                                child: Row(
+                                  children: <Widget>[
+                                    IconButton(
+                                      onPressed: () =>
+                                          Navigator.of(context).maybePop(),
+                                      icon: const Icon(
+                                        Icons.close_rounded,
+                                        color: Colors.white,
+                                        size: AppIcon.action,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Expanded(
+                                      child: Text(
+                                        widget.alt.trim(),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: AppFontSize.label,
+                                          color: Colors.white
+                                              .withValues(alpha: 0.85),
                                         ),
                                       ),
-                                      const SizedBox(width: 4),
-                                      Expanded(
-                                        child: Text(
-                                          widget.alt.trim(),
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontSize: AppFontSize.label,
-                                            color: Colors.white
-                                                .withValues(alpha: 0.85),
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
+                                    ),
+                                  ],
                                 ),
                               ),
                             ),
                           ),
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -654,6 +741,8 @@ Route<void> buildImageViewerRoute({
         onDelete: onDelete,
         dragOffset: dragOffset,
         dragScale: dragScale,
+        flightCacheWidth: flightCacheWidth,
+        routeAnimation: animation,
       );
     },
     transitionsBuilder: (
@@ -744,14 +833,20 @@ class _FlightTransitionState extends State<_FlightTransition> {
     return AnimatedBuilder(
       animation: widget.animation,
       builder: (BuildContext context, Widget? _) {
+        // 飞行距离、圆角与背景遮罩共用同一条曲线：此前矩形走
+        // easeOutCubic、遮罩走线性，两张图淡入淡出节奏对不上。
+        final double t = Curves.easeOutCubic.transform(widget.animation.value);
+        final double dragFade =
+            _backdropFadeFor(widget.dragOffset.value.distance);
         final Widget backdrop = ColoredBox(
-          color: Colors.black.withValues(alpha: widget.animation.value),
+          color: Colors.black.withValues(alpha: t * dragFade),
           child: widget.child,
         );
         if (_flightDone) {
-          return backdrop;
+          // 转场结束后由查看器自己画黑底（含下滑淡出），不再叠一层
+          // 不透明白底，否则拖动时背景无法淡出。
+          return widget.child;
         }
-        final double t = Curves.easeOutCubic.transform(widget.animation.value);
         // 终点按「拖动位移 + 拖动缩小比例」计算：下滑松手时飞行图层的
         // 起始尺寸必须和手指上的图片一致，否则 pop 那一帧会突然变大。
         final double scale = widget.dragScale.value;

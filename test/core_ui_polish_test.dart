@@ -148,8 +148,9 @@ void main() {
     ]) {
       expect(find.text(label), findsOneWidget);
     }
-    // 7 个图标徽底 + 1 张删除描边卡 + 1 个描边取消按钮。
-    expect(outlined(tester).length, greaterThanOrEqualTo(9));
+    // 7 个图标徽底 + 1 个描边取消按钮：删除项不再有淡红描边卡，
+    // 只靠红色文字/图标警示（见 destructive_action_style_test）。
+    expect(outlined(tester).length, 8);
     // 删除与上一项之间是空隙而非分隔线：7 项里只剩 5 条分隔线。
     expect(find.byType(Divider), findsNWidgets(5));
     expect(

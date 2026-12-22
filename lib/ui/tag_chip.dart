@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
+import 'pressable.dart';
 import 'tag_palette.dart';
 
 /// 标签胶囊（`#标签`）。
@@ -52,6 +53,90 @@ class TagChip extends StatelessWidget {
             letterSpacing: 0,
             fontWeight: AppWeight.medium,
             color: isOverflow ? colors.secondary : tone.foreground,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 标签候选胶囊：标签弹层与首页「按标签筛选」弹层共用。
+///
+/// 已选用标签本色（带 ×，点一下取消），未选用中性色（带一个该标签的
+/// 颜色圆点，点一下选中）。32 高连续圆角 + 0.5 细描边，与弹层按钮、
+/// 输入框共用一套曲线；按压走 [AppPressable] 的整块蒙层，不引入
+/// Material 水波纹。
+class TagCandidateChip extends StatelessWidget {
+  const TagCandidateChip({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  /// 标签名（不含 `#`，显示时自动补上）。
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppColors colors = AppColors.of(context);
+    final TagTone tone = TagPalette.toneFor(label, colors);
+    return AppPressable(
+      onTap: onTap,
+      pressedColor: AppPress.overlay(context),
+      pressedScale: 0.98,
+      pressedOpacity: 1,
+      child: Container(
+        height: 32,
+        decoration: ShapeDecoration(
+          color: selected ? tone.background : colors.surface2,
+          shape: AppShape.outlined(
+            AppRadius.block,
+            selected ? tone.border : colors.hairline,
+          ),
+        ),
+        child: Padding(
+          padding: EdgeInsets.only(
+            left: 10,
+            right: selected ? 8 : 10,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              // 未选态留一个色点：标签颜色仍然一眼可辨，但整体是中性色。
+              if (!selected) ...<Widget>[
+                Container(
+                  width: 6,
+                  height: 6,
+                  decoration: BoxDecoration(
+                    color: tone.foreground,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                const SizedBox(width: 6),
+              ],
+              Text(
+                '#$label',
+                style: TextStyle(
+                  fontSize: AppFontSize.label,
+                  height: 1,
+                  letterSpacing: 0.1,
+                  color: selected ? tone.foreground : colors.secondary,
+                  fontWeight:
+                      selected ? AppWeight.medium : AppWeight.regular,
+                ),
+              ),
+              if (selected) ...<Widget>[
+                const SizedBox(width: 5),
+                Icon(
+                  Icons.close_rounded,
+                  size: AppIcon.badge,
+                  color: tone.foreground.withValues(alpha: 0.8),
+                ),
+              ],
+            ],
           ),
         ),
       ),

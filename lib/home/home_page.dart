@@ -29,6 +29,7 @@ import '../ui/note_actions.dart';
 import '../ui/pressable.dart';
 import '../ui/show_sheet.dart';
 import '../ui/snack.dart';
+import '../ui/tag_chip.dart';
 import '../util/attachment_limits.dart';
 import '../util/share.dart';
 import 'note_preview_cache.dart';
@@ -565,7 +566,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         return SafeArea(
           top: false,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 6, 16, 16),
+            padding: const EdgeInsets.fromLTRB(
+              AppSpace.page,
+              AppSpace.xs,
+              AppSpace.page,
+              AppSpace.lg,
+            ),
             child: ListenableBuilder(
               listenable: _repo,
               builder: (BuildContext context, Widget? _) {
@@ -580,40 +586,41 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                         Expanded(
                           child: Text(
                             '按标签筛选',
-                            style: AppText.caption.copyWith(
-                              color: colors.tertiary,
-                            ),
+                            style:
+                                AppText.sheetTitle.copyWith(color: colors.text),
                           ),
                         ),
                         if (tags.isNotEmpty)
-                          TextButton(
-                            onPressed: () =>
+                          // 弹层里的文字动作也走全站蒙层按压，不再混入
+                          // TextButton 的 Material 水波纹。
+                          AppPressable(
+                            onTap: () =>
                                 Navigator.of(sheetContext).pop(true),
-                            style: TextButton.styleFrom(
-                              minimumSize: const Size(0, 32),
+                            pressedScale: 0.98,
+                            pressedOpacity: 0.7,
+                            child: Padding(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 8,
+                                vertical: 6,
                               ),
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            ),
-                            child: Text(
-                              '管理',
-                              style: TextStyle(
-                                fontSize: AppFontSize.label,
-                                fontWeight: AppWeight.medium,
-                                color: colors.accent,
+                              child: Text(
+                                '管理',
+                                style: TextStyle(
+                                  fontSize: AppFontSize.label,
+                                  fontWeight: AppWeight.medium,
+                                  color: colors.accent,
+                                ),
                               ),
                             ),
                           ),
                       ],
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: AppSpace.md),
                     Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
+                      spacing: AppSpace.sm,
+                      runSpacing: AppSpace.sm,
                       children: <Widget>[
-                        _FilterChip(
-                          label: '全部',
+                        _AllFilterChip(
                           selected: active == null,
                           onTap: () {
                             _repo.setActiveTag(null);
@@ -621,11 +628,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                           },
                         ),
                         for (final tag in tags)
-                          _FilterChip(
-                            label: '#$tag',
+                          // 与标签弹层共用同一枚候选胶囊：32 高连续圆角 +
+                          // 色点 / ×，点已选项取消筛选。
+                          TagCandidateChip(
+                            label: tag,
                             selected: active == tag,
                             onTap: () {
-                              _repo.setActiveTag(tag);
+                              _repo.setActiveTag(active == tag ? null : tag);
                               Navigator.of(sheetContext).pop();
                             },
                           ),
@@ -906,18 +915,19 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }) {
     return ConstrainedBox(
       constraints: BoxConstraints(maxWidth: maxWidth),
-      child: InkWell(
+      child: AppPressable(
         onTap: _showTagFilterSheet,
-        borderRadius: BorderRadius.circular(AppRadius.chip),
+        pressedColor: AppPress.overlay(context),
+        pressedScale: 0.98,
+        pressedOpacity: 1,
         child: Container(
           height: 28,
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          decoration: BoxDecoration(
+          padding: const EdgeInsets.only(left: 10),
+          decoration: ShapeDecoration(
             color: colors.accentBg,
-            borderRadius: BorderRadius.circular(AppRadius.chip),
-            border: Border.all(
-              color: colors.chipBorderSelected,
-              width: 0.5,
+            shape: AppShape.outlined(
+              AppRadius.block,
+              colors.chipBorderSelected,
             ),
           ),
           child: Row(
@@ -956,6 +966,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                   ),
                 ),
               ),
+              const SizedBox(width: 6),
             ],
           ),
         ),
@@ -974,12 +985,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             child: Container(
               height: AppSize.button,
               padding: const EdgeInsets.symmetric(horizontal: 12),
-              decoration: BoxDecoration(
+              decoration: ShapeDecoration(
                 // 鸿蒙搜索框：白面（深色为 #1A1A1A）+ 描边。
                 // 之前用 surface2，浅色下和页面底色同为浅灰，整个框「消失」了。
                 color: colors.page,
-                borderRadius: BorderRadius.circular(AppRadius.search),
-                border: Border.all(color: colors.chipBorder, width: 0.5),
+                shape: AppShape.outlined(
+                  AppRadius.search,
+                  colors.chipBorder,
+                ),
               ),
               child: Row(
                 children: <Widget>[
@@ -1007,22 +1020,31 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                     ),
                   ),
                   if (_searchController.text.isNotEmpty)
-                    InkWell(
+                    AppPressable(
                       onTap: () {
                         _searchController.clear();
                         _repo.setQuery('');
                         setState(() {});
                       },
-                      child: Icon(Icons.close_rounded,
-                          size: AppIcon.chevron, color: colors.tertiary),
+                      pressedScale: 0.92,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 4,
+                          vertical: 8,
+                        ),
+                        child: Icon(Icons.close_rounded,
+                            size: AppIcon.chevron, color: colors.tertiary),
+                      ),
                     ),
                 ],
               ),
             ),
           ),
           const SizedBox(width: 6),
-          InkWell(
+          AppPressable(
             onTap: _exitSearch,
+            pressedScale: 0.98,
+            pressedOpacity: 0.7,
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
               child: Text(
@@ -1087,8 +1109,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                       ),
                     ),
                   ),
-                  InkWell(
+                  AppPressable(
                     onTap: _dismissBackupTip,
+                    pressedScale: 0.92,
                     child: SizedBox(
                       width: 36,
                       height: 36,
@@ -1110,19 +1133,22 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                       ),
                     ),
                   ),
-                  TextButton(
-                    onPressed: _openBackupFromTip,
-                    style: TextButton.styleFrom(
-                      foregroundColor: colors.accent,
-                      minimumSize: const Size(0, 32),
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                    child: const Text(
-                      '去备份',
-                      style: TextStyle(
-                        fontSize: AppFontSize.labelLg,
-                        fontWeight: AppWeight.medium,
+                  AppPressable(
+                    onTap: _openBackupFromTip,
+                    pressedScale: 0.98,
+                    pressedOpacity: 0.7,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 6,
+                      ),
+                      child: Text(
+                        '去备份',
+                        style: TextStyle(
+                          fontSize: AppFontSize.labelLg,
+                          fontWeight: AppWeight.medium,
+                          color: colors.accent,
+                        ),
                       ),
                     ),
                   ),
@@ -1305,62 +1331,48 @@ class _IconAction extends StatelessWidget {
   }
 }
 
-/// 标签筛选弹层里的 chip：「全部」和各标签共用。
-///
-/// 选中 = accentBg 实底 + accent 文字；未选中 = 描边 + 次要文字。
-/// 这里只做筛选，标签的改名 / 合并 / 删除统一收在「设置 → 标签管理」。
-class _FilterChip extends StatelessWidget {
-  const _FilterChip({
-    required this.label,
+/// 标签筛选弹层里的「全部」选项：不是真实标签，没有色相与 ×，
+/// 但几何尺寸、连续圆角描边与按压反馈和 [TagCandidateChip] 保持同一套。
+class _AllFilterChip extends StatelessWidget {
+  const _AllFilterChip({
     required this.selected,
     required this.onTap,
   });
 
-  final String label;
   final bool selected;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final colors = AppColors.of(context);
-    final foreground = selected ? colors.accent : colors.secondary;
-    return Container(
-      height: 30,
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        color: selected ? colors.accentBg : Colors.transparent,
-        borderRadius: BorderRadius.circular(AppRadius.chip),
-        border: Border.all(
-          color: selected ? colors.chipBorderSelected : colors.chipBorder,
-          width: 0.5,
+    final AppColors colors = AppColors.of(context);
+    return AppPressable(
+      onTap: onTap,
+      pressedColor: AppPress.overlay(context),
+      pressedScale: 0.98,
+      pressedOpacity: 1,
+      child: Container(
+        height: 32,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        decoration: ShapeDecoration(
+          color: selected ? colors.accentBg : colors.surface2,
+          shape: AppShape.outlined(
+            AppRadius.block,
+            selected ? colors.chipBorderSelected : colors.hairline,
+          ),
         ),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          InkWell(
-            onTap: onTap,
-            child: Padding(
-              // 固定高度 + widthFactor: 1：靠 padding 撑出来的高度会让文字
-              // 看起来偏上（字形盒子自带 leading），Container 的 alignment
-              // 又会撑满父级约束，所以两者都不用。
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Center(
-                widthFactor: 1,
-                child: Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: AppFontSize.labelLg,
-                    height: 1,
-                    letterSpacing: 0.1,
-                    color: foreground,
-                    fontWeight: selected ? AppWeight.medium : AppWeight.regular,
-                  ),
-                ),
-              ),
+        child: Center(
+          widthFactor: 1,
+          child: Text(
+            '全部',
+            style: TextStyle(
+              fontSize: AppFontSize.label,
+              height: 1,
+              letterSpacing: 0.1,
+              color: selected ? colors.accent : colors.secondary,
+              fontWeight: selected ? AppWeight.medium : AppWeight.regular,
             ),
           ),
-        ],
+        ),
       ),
     );
   }

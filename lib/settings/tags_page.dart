@@ -151,33 +151,13 @@ class TagsPage extends StatelessWidget {
                     ),
                     itemBuilder: (BuildContext context, int index) {
                       final String name = names[index];
-                      return InkWell(
+                      // 整行走 AppListRow（AppPressable 蒙层按压），
+                      // 不再用 InkWell 的原生水波纹。
+                      return AppListRow(
+                        label: '#$name',
+                        value: '${counts[name] ?? 0} 条',
+                        padding: EdgeInsets.zero,
                         onTap: () => Navigator.of(sheetContext).pop(name),
-                        child: SizedBox(
-                          height: AppSize.row,
-                          child: Row(
-                            children: <Widget>[
-                              Expanded(
-                                child: Text(
-                                  '#$name',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: AppFontSize.summary,
-                                    color: colors.text,
-                                  ),
-                                ),
-                              ),
-                              Text(
-                                '${counts[name] ?? 0} 条',
-                                style: TextStyle(
-                                  fontSize: AppFontSize.labelLg,
-                                  color: colors.secondary,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
                       );
                     },
                   ),
@@ -316,19 +296,18 @@ class TagsPage extends StatelessWidget {
                                     AppListRow(
                                       label: '#$tag',
                                       value: '${counts[tag] ?? 0} 条',
-                                      trailing: IconButton(
-                                        onPressed: () => _showActions(
+                                      trailing: AppIconButton(
+                                        icon: Icons.more_horiz_rounded,
+                                        onTap: () => _showActions(
                                           context,
                                           tag,
                                           counts[tag] ?? 0,
                                         ),
+                                        iconSize: AppIcon.action,
+                                        hitSize: 40,
+                                        backgroundSize: 32,
+                                        color: colors.tertiary,
                                         tooltip: '管理标签',
-                                        visualDensity: VisualDensity.compact,
-                                        icon: Icon(
-                                          Icons.more_horiz_rounded,
-                                          size: AppIcon.action,
-                                          color: colors.tertiary,
-                                        ),
                                       ),
                                       onTap: () => _openTag(context, tag),
                                     ),
