@@ -11,50 +11,39 @@ import 'package:xiaoji/theme/app_theme.dart';
 /// 用户反馈文案绕、看不出关键信息，这里把「用户能读到什么」锁住：
 /// 每个动作一句话说清结果，备份列表带体积，恢复弹层给总占用。
 void main() {
-  testWidgets('备份弹层：动作一句话说清，备份可看到预计体积', (WidgetTester tester) async {
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.light(),
-        home: Builder(
-          builder: (BuildContext context) => Scaffold(
-            body: Center(
-              child: TextButton(
-                onPressed: () => showBackupMenu(
-                  context,
-                  autoEnabled: false,
-                  autoBusy: false,
-                  encrypted: false,
-                  autoStatusLabel: '',
-                  folderLabel: '未选择',
-                  lastBackupLabel: '上次备份：今天 08:00',
-                  backupBytes: Future<int>.value(12 * 1024 * 1024),
-                  lockedCount: 2,
-                ),
-                child: const Text('打开'),
-              ),
-            ),
+  testWidgets('导出选项在一个弹层里同时选择锁定笔记与加密', (
+    WidgetTester tester,
+  ) async {
+    BackupExportOptions? picked;
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light(),
+      home: Builder(
+        builder: (BuildContext context) => Scaffold(
+          body: TextButton(
+            onPressed: () async {
+              picked = await showBackupExportOptionsSheet(context, lockedCount: 2);
+            },
+            child: const Text('打开导出选项'),
           ),
         ),
       ),
-    );
-    await tester.tap(find.text('打开'));
+    ));
+    await tester.tap(find.text('打开导出选项'));
     await tester.pumpAndSettle();
 
-    // 关闭自动备份时，直接说「数据仍然在哪、留几份」，不解释实现。
-    expect(find.text('每天自动备份到应用内（保留 2 份）'), findsOneWidget);
-    expect(find.text('立即备份'), findsOneWidget);
-    expect(find.text('存到应用内 · 预计 12.0 MB'), findsOneWidget);
-    expect(find.text('导出 zip 文件…'), findsOneWidget);
-    expect(find.text('从备份恢复'), findsOneWidget);
-    expect(find.text('选一份备份或 zip，整体恢复到备份时'), findsOneWidget);
-    expect(find.text('导入 Markdown 文件…'), findsOneWidget);
-    // 有锁定笔记时必须说清外置备份/默认导出不含它们，不能静默漏掉。
-    expect(
-      find.textContaining('有 2 篇锁定笔记：外置自动备份与默认导出不含它们'),
-      findsOneWidget,
-    );
+    expect(find.text('导出到文件'), findsOneWidget);
+    expect(find.text('不含锁定笔记（默认）'), findsOneWidget);
+    expect(find.text('含锁定笔记（明文）'), findsOneWidget);
+    expect(find.text('明文 zip'), findsOneWidget);
+    expect(find.text('口令加密'), findsOneWidget);
+    expect(find.text('继续'), findsOneWidget);
 
-    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.tap(find.text('含锁定笔记（明文）'));
+    await tester.tap(find.text('口令加密'));
+    await tester.tap(find.text('继续'));
+    await tester.pumpAndSettle();
+    expect(picked?.includeLocked, isTrue);
+    expect(picked?.encrypt, isTrue);
   });
 
   testWidgets('恢复弹层：每份备份显示体积，顶部给出总占用', (
@@ -109,45 +98,9 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('点「立即备份」返回对应动作，点恢复条目返回该文件路径', (
+  testWidgets('点恢复条目返回该文件路径', (
     WidgetTester tester,
   ) async {
-    BackupAction? action;
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.light(),
-        home: Builder(
-          builder: (BuildContext context) => Scaffold(
-            body: Center(
-              child: TextButton(
-                onPressed: () async {
-                  action = await showBackupMenu(
-                    context,
-                    autoEnabled: true,
-                    autoBusy: false,
-                    encrypted: false,
-                    autoStatusLabel: '',
-                    folderLabel: '下载/Xiaoji',
-                    lastBackupLabel: '上次备份：今天 08:00',
-                  );
-                },
-                child: const Text('打开'),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.tap(find.text('打开'));
-    await tester.pumpAndSettle();
-    // 开启自动备份时，副标题只说文件夹，不再堆状态。
-    expect(find.text('当前文件夹：下载/Xiaoji'), findsOneWidget);
-    expect(find.text('加密备份包'), findsOneWidget);
-
-    await tester.tap(find.text('立即备份'));
-    await tester.pumpAndSettle();
-    expect(action, BackupAction.backupNow);
-
     final Directory dir = Directory.systemTemp.createTempSync('xiaoji_pick_');
     addTearDown(() {
       if (dir.existsSync()) {

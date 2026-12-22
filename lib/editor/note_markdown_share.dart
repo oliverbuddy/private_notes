@@ -5,40 +5,21 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../platform/platform_features.dart';
+import '../util/share_file_name.dart';
 
 const MethodChannel _channel = MethodChannel('xiaoji/native');
 
-/// 文件名里不允许出现、或换个系统就出问题的字符。
-final RegExp _unsafeNameChars = RegExp(r'[\\/:*?"<>|\x00-\x1F\x7F]');
-
-/// 由笔记标题生成 `.md` 文件名：去掉路径分隔符与控制字符，限长，保证以
-/// `.md` 结尾；标题为空时用「小记.md」。
-///
-/// 文件名会原样显示在接收方（微信聊天里看到的就是它），所以要可读。
-String markdownFileName(String title) {
-  final String cleaned = title
-      .replaceAll(_unsafeNameChars, ' ')
-      .replaceAll(RegExp(r'\s+'), ' ')
-      .trim();
-  const int maxLength = 60;
-  final String base = cleaned.isEmpty
-      ? '小记'
-      : cleaned.length > maxLength
-          ? cleaned.substring(0, maxLength)
-          : cleaned;
-  return '$base.md';
-}
+/// 由正文首个非空行生成 `.md` 文件名；空笔记用「小记.md」。
+String markdownFileName(String body) => '${shareFileBaseName(body)}.md';
 
 /// 把笔记正文写成缓存里的 `.md` 文件，返回文件路径。
 ///
-/// 内容就是 [body] 原样写入，不做任何加工。同名文件直接覆盖：同一个标题
-/// 分享两次不该留下两份。
+/// 内容就是 [body] 原样写入，不做任何加工。同一首行分享两次覆盖同名文件。
 Future<File> writeMarkdownShareFile({
   required String body,
-  required String title,
   required Directory directory,
 }) async {
-  final File file = File(p.join(directory.path, markdownFileName(title)));
+  final File file = File(p.join(directory.path, markdownFileName(body)));
   await file.writeAsString(body, flush: true);
   await _cleanupOldShareMarkdown(directory);
   return file;
@@ -54,14 +35,12 @@ Future<File> writeMarkdownShareFile({
 /// [PlatformException]，调用方负责提示。
 Future<bool> shareNoteAsMarkdown({
   required String body,
-  required String title,
 }) async {
   if (!PlatformFeatures.isAndroid) {
     return false;
   }
   final File file = await writeMarkdownShareFile(
     body: body,
-    title: title,
     directory: await getTemporaryDirectory(),
   );
   await _channel.invokeMethod<void>('shareFile', <String, Object?>{

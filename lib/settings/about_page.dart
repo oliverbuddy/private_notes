@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 
 import '../app/copyright.dart';
-import '../editor/markdown_syntax_sheet.dart';
 import '../theme/app_theme.dart';
 import '../ui/app_icon_button.dart';
 import '../ui/app_list.dart';
@@ -14,15 +13,8 @@ import '../util/external_link.dart';
 
 /// 关于页。
 ///
-/// 设置页只留一个「关于」入口：版本、许可、联系方式都属于低频信息，
-/// 平铺在设置页里会把「外观 / 安全 / 数据」三组的节奏打断。
-/// 这里单独一页，顶部是应用身份，下面依次是使用帮助（语法速查）、
-/// 数据与隐私说明、可操作的元信息。
-///
-/// 「数据与隐私」原本是设置页数据组里的一行纯说明弹层（点开只有 4 条
-/// 文字 + 知道了，零操作）—— 说明不该占一级入口，内容并到这里。
-/// 「Markdown 语法」原在详情页「更多」菜单里，属于全局帮助而非笔记操作，
-/// 一并收到这一页。
+/// 关于页只保留应用身份、许可、联系方式与项目主页。
+/// 备份与数据说明属于备份页面，不在这里重复。
 class AboutPage extends StatefulWidget {
   const AboutPage({super.key});
 
@@ -78,20 +70,6 @@ class _AboutPageState extends State<AboutPage> {
                     _buildIdentity(colors),
                     const SizedBox(height: 28),
                     AppListSection(
-                      header: '使用帮助',
-                      children: <Widget>[
-                        AppListRow(
-                          label: 'Markdown 语法速查',
-                          value: '高亮 / 表格 / 代码块',
-                          chevron: true,
-                          onTap: () => showMarkdownSyntaxSheet(context),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 24),
-                    _buildPrivacySection(colors),
-                    const SizedBox(height: 24),
-                    AppListSection(
                       children: <Widget>[
                         AppListRow(
                           label: '开源许可',
@@ -130,119 +108,6 @@ class _AboutPageState extends State<AboutPage> {
             ),
           ],
         ),
-      ),
-    );
-  }
-
-  /// 数据与隐私说明（原设置页「数据与隐私」弹层的内容）。
-  ///
-  /// 只是说明、没有操作，所以直接铺在关于页里读，不再套一层「点开—知道了」。
-  Widget _buildPrivacySection(AppColors colors) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        Padding(
-          padding: const EdgeInsets.only(left: AppSpace.lg, bottom: 6),
-          child: Text(
-            '数据与隐私',
-            style: AppText.caption.copyWith(color: colors.secondary),
-          ),
-        ),
-        DecoratedBox(
-          decoration: ShapeDecoration(
-            color: colors.page,
-            shape: AppShape.continuous(AppRadius.card),
-            shadows: AppShadow.card,
-          ),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpace.lg,
-              vertical: 4,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                _privacyItem(
-                  colors,
-                  Icons.folder_outlined,
-                  '存放位置',
-                  '应用私有目录，系统「文件」管理器看不到，也不随系统云备份上传。',
-                ),
-                _privacyItem(
-                  colors,
-                  Icons.warning_amber_outlined,
-                  '卸载风险',
-                  '卸载 App 会一并删除，换机前请先在「备份与恢复」里导出 zip。',
-                ),
-                _privacyItem(
-                  colors,
-                  Icons.schedule_outlined,
-                  '自动备份',
-                  '本机每天 1 份（保留最近 2 份）；开启文件夹后每 24 小时 1 份'
-                      '（保留最近 3 份）。',
-                ),
-                _privacyItem(
-                  colors,
-                  Icons.lock_outline_rounded,
-                  '锁定笔记',
-                  '正文密文只在本机可解密，标题与标签为明文以便查找；'
-                      '导出 zip 默认不含锁定笔记与「回收站」。',
-                ),
-              ],
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _privacyItem(
-    AppColors colors,
-    IconData icon,
-    String title,
-    String text,
-  ) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 10),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Container(
-            width: 30,
-            height: 30,
-            decoration: BoxDecoration(
-              color: colors.surface2,
-              borderRadius: BorderRadius.circular(AppRadius.block),
-            ),
-            child: Icon(icon, size: AppIcon.inline, color: colors.secondary),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Text(
-                  title,
-                  style: TextStyle(
-                    fontSize: AppFontSize.summary,
-                    height: 1.3,
-                    fontWeight: AppWeight.medium,
-                    color: colors.text,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  text,
-                  style: TextStyle(
-                    fontSize: AppFontSize.labelLg,
-                    height: 1.6,
-                    color: colors.secondary,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
       ),
     );
   }

@@ -33,6 +33,11 @@ Future<ui.Image> _decode(WidgetTester tester, Uint8List png) async {
 }
 
 void main() {
+  test('分享图片文件名与 Markdown 一样取正文首个非空行', () {
+    expect(imageShareFileName('# 周五回顾\n正文'), '周五回顾.png');
+    expect(imageShareFileName(' \n '), '小记.png');
+  });
+
   testWidgets('分享长图：1080px 宽，底部带落款', (WidgetTester tester) async {
     await _pumpNote(tester);
     final Size boxSize = tester.getSize(find.byType(SizedBox).first);

@@ -2226,31 +2226,16 @@ void main() {
     });
   });
 
-  group('更多菜单：字数与源码', () {
-    testWidgets('菜单顶部显示字数，可查看并复制 Markdown 源码', (
+  group('更多菜单：字数与完整动作', () {
+    testWidgets('菜单顶部显示字数，七项动作全部扁平呈现', (
       WidgetTester tester,
     ) async {
-      final List<MethodCall> calls = <MethodCall>[];
-      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        SystemChannels.platform,
-        (MethodCall call) async {
-          calls.add(call);
-          return null;
-        },
-      );
-      addTearDown(() {
-        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-          SystemChannels.platform,
-          null,
-        );
-      });
-
       final NoteRepository repository =
-          await _createRepository(tester, 'xiaoji_source_');
+          await _createRepository(tester, 'xiaoji_menu_');
       await tester.pumpWidget(
         _buildEditor(
           repository,
-          _note('source-note', '# 标题\n\n正文内容'),
+          _note('menu-note', '# 标题\n\n正文内容'),
           autoFocus: false,
         ),
       );
@@ -2258,52 +2243,22 @@ void main() {
 
       await tester.tap(find.byIcon(Icons.more_horiz_rounded));
       await tester.pumpAndSettle();
-
-      expect(
-        find.text('6 字 · 2 行'),
-        findsOneWidget,
-        reason: '标题 2 字 + 正文 4 字；两行有内容',
-      );
-      // 一级菜单瘦身：语法帮助已移到「关于」页，不再混在笔记动作里。
+      expect(find.text('6 字 · 2 行'), findsOneWidget);
+      for (final String label in <String>[
+        '置顶',
+        '复制文本',
+        '分享为图片',
+        '分享 Markdown 文件',
+        '历史版本',
+        '锁定笔记',
+        '删除',
+      ]) {
+        expect(find.text(label), findsOneWidget, reason: label);
+      }
+      expect(find.text('分享与导出'), findsNothing);
+      expect(find.text('查看 Markdown'), findsNothing);
       expect(find.text('Markdown 语法'), findsNothing);
-
-      // 导出类动作收在「分享与导出」二级菜单里。
-      await tester.tap(find.text('分享与导出'));
-      await tester.pumpAndSettle();
-      expect(find.text('分享为图片'), findsOneWidget);
-      expect(find.text('分享 Markdown 文件'), findsOneWidget);
-      expect(find.text('复制文本'), findsOneWidget);
-      await tester.tap(find.text('查看 Markdown'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Markdown 源码'), findsOneWidget);
-      // 源码区是 SelectionArea + Text（不是 SelectableText：后者会和全局
-      // BouncingScrollPhysics 抢手势，真机上拖动不滚）。
-      final Text source = tester.widget<Text>(
-        find.descendant(
-          of: find.byType(SelectionArea),
-          matching: find.byType(Text),
-        ),
-      );
-      expect(source.data, contains('# 标题'));
-      expect(source.data, contains('正文内容'));
-
-      await tester.tap(find.text('复制'));
-      await tester.pump();
-      final MethodCall clipboard = calls.firstWhere(
-        (MethodCall call) => call.method == 'Clipboard.setData',
-      );
-      expect(
-        (clipboard.arguments as Map<Object?, Object?>)['text'],
-        contains('# 标题'),
-      );
-
-      await tester.tap(find.text('关闭'));
-      await tester.pumpAndSettle();
-      expect(find.text('Markdown 源码'), findsNothing);
-
-      // 等提示条收掉，避免定时器泄漏。
-      await tester.pump(const Duration(seconds: 3));
+      expect(tester.takeException(), isNull);
     });
   });
 
@@ -2345,9 +2300,6 @@ void main() {
       reason: '详情页页脚与工具条已有标签入口，菜单里不再重复',
     );
 
-    // 「复制文本」在「分享与导出」二级菜单里。
-    await tester.tap(find.text('分享与导出'));
-    await tester.pumpAndSettle();
     await tester.tap(find.text('复制文本'));
     await tester.pump();
     final MethodCall clipboard = calls.firstWhere(

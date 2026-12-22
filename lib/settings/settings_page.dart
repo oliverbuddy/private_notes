@@ -1,16 +1,8 @@
-import 'dart:io';
-
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart'
-    show MissingPluginException, PlatformException;
 
-import '../data/backup_service.dart';
 import '../data/note_repository.dart';
 import '../data/note_store.dart';
-import '../models/note.dart';
 import '../models/note_settings.dart';
-import '../security/security_service.dart';
 import '../security/unlock.dart';
 import '../theme/app_theme.dart';
 import '../ui/action_sheet.dart';
@@ -21,11 +13,9 @@ import '../ui/pressable.dart';
 import '../ui/show_sheet.dart';
 import '../ui/snack.dart';
 import '../util/app_info.dart';
-import '../util/backup_crypto.dart';
 import '../util/date_format.dart';
-import '../util/native_zip.dart';
 import 'about_page.dart';
-import 'backup_sheets.dart';
+import 'backup_page.dart';
 import 'trash_page.dart';
 
 /// 设置页。
@@ -56,18 +46,8 @@ class SettingsPage extends StatefulWidget {
 class _SettingsPageState extends State<SettingsPage> {
   NoteRepository get repository => widget.repository;
 
-  /// 导出进行中：行内转圈并挡住重复点击。
-  ///
-  /// 打包在 compute isolate 里跑（不卡 UI），但读全部笔记 + 压缩 +
-  /// 拉起系统保存对话框要几秒 —— 没有 loading 时用户会以为没点上
-  /// （反复点、退出页面），有转圈才知道「在干活」。
-  bool _exporting = false;
-
   /// 最近一次备份时间（自动/手动/恢复前快照都算）。
   DateTime? _lastBackup;
-
-  /// 「立即备份」进行中：防止重复点击。
-  bool _backingUp = false;
 
   /// 版本信息（从已安装的 APK 读取，异步拿，拿不到时显示占位符）。
   AppInfo? _appInfo;
@@ -77,9 +57,6 @@ class _SettingsPageState extends State<SettingsPage> {
 
   /// 「清理未使用附件」进行中：防止重复点击。
   bool _cleaningAssets = false;
-
-  /// 导入 Markdown 进行中：防止重复触发文件选择。
-  bool _importingMarkdown = false;
 
   /// 清理结果的一行反馈（显示在存储弹层里，避免被弹层挡住 SnackBar）。
   String? _storageHint;
@@ -93,7 +70,7 @@ class _SettingsPageState extends State<SettingsPage> {
     if (widget.openBackupOnStart) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
-          _openBackupMenu();
+          _openBackupPage();
         }
       });
     }
@@ -295,65 +272,6 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
-  /// 从系统文件选择器导入外部 `.md`。
-  ///
-  /// 只读文本：Android 10+ 走 SAF 返回的临时副本，不需要申请存储权限。
-  Future<void> _importMarkdown() async {
-    if (_importingMarkdown) {
-      return;
-    }
-    FilePickerResult? picked;
-    try {
-      picked = await FilePicker.platform.pickFiles(
-        allowMultiple: true,
-        type: FileType.custom,
-        allowedExtensions: <String>['md', 'markdown', 'txt'],
-      );
-    } on MissingPluginException {
-      _showSnack('当前平台不支持选择文件');
-      return;
-    } catch (error) {
-      _showSnack('无法打开文件选择器：$error');
-      return;
-    }
-    if (picked == null || !mounted) {
-      return;
-    }
-    final List<String> paths = <String>[
-      for (final PlatformFile file in picked.files)
-        if (file.path != null && file.path!.isNotEmpty) file.path!,
-    ];
-    if (paths.isEmpty) {
-      _showSnack('没有读取到可用文件');
-      return;
-    }
-    setState(() => _importingMarkdown = true);
-    try {
-      final MarkdownImportResult result =
-          await repository.importMarkdownFiles(paths);
-      await _loadStorage();
-      if (!mounted) {
-        return;
-      }
-      final List<String> parts = <String>['已导入 ${result.imported} 篇'];
-      if (result.renamed > 0) {
-        parts.add('${result.renamed} 篇因 id 重复新建');
-      }
-      if (result.skipped > 0) {
-        parts.add('跳过 ${result.skipped} 个');
-      }
-      _showSnack('${parts.join('，')}；文内图片不会自动导入');
-    } catch (error) {
-      if (mounted) {
-        _showSnack('导入失败：$error');
-      }
-    } finally {
-      if (mounted) {
-        setState(() => _importingMarkdown = false);
-      }
-    }
-  }
-
   /// 应用内备份或外置备份最近一次失败（设置页红点用）。
   bool get _backupFailed =>
       repository.lastBackupError != null ||
@@ -364,12 +282,6 @@ class _SettingsPageState extends State<SettingsPage> {
   /// 自动备份失败时用户无从感知，这里把它摊到设置页上：失败 → 提示重试；
   /// 成功 → 显示最近一次备份时间；从未备份 → 明确说「尚无备份」。
   String _backupOverviewText() {
-    if (_backingUp || _exporting) {
-      return '备份中…';
-    }
-    if (_restoring) {
-      return '恢复中…';
-    }
     if (repository.lastBackupError != null) {
       return '上次失败';
     }
@@ -379,16 +291,13 @@ class _SettingsPageState extends State<SettingsPage> {
     return '上次 ${formatListTime(_lastBackup!)}';
   }
 
-  /// 弹层里的自动备份状态：开启时显示最近一次成功时间或失败原因。
-  String _autoBackupStatusText() {
-    if (repository.externalBackupRunning) {
-      return '备份中…';
-    }
-    if (repository.lastExternalBackupError != null) {
-      return '上次失败';
-    }
-    final DateTime? at = repository.lastExternalBackupTime;
-    return at == null ? '尚未备份' : '上次 ${formatListTime(at)}';
+  Future<void> _openBackupPage() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (BuildContext context) => BackupPage(repository: repository),
+      ),
+    );
+    await _refreshLastBackup();
   }
 
   @override
@@ -493,7 +402,7 @@ class _SettingsPageState extends State<SettingsPage> {
                                       ),
                                     )
                                   : null,
-                              onTap: _openBackupMenu,
+                              onTap: _openBackupPage,
                             ),
                             AppListRow(
                               label: '回收站',
@@ -788,176 +697,6 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
-  bool _restoring = false;
-
-  /// 「备份与恢复」入口：所有备份能力都收在这个弹层里。
-  ///
-  /// 主界面只保留一行，是为了避免「备份」和「自动备份到文件夹」并排出现
-  /// 造成的困惑 —— 自动备份是一个开关，不是与「备份」平行的功能。
-  Future<void> _openBackupMenu() async {
-    if (_backingUp || _exporting || _restoring) {
-      return;
-    }
-    final NoteSettings settings = repository.settings;
-    final bool autoEnabled = settings.externalBackupUri != null;
-    final BackupAction? action = await showBackupMenu(
-      context,
-      autoEnabled: autoEnabled,
-      autoBusy: repository.externalBackupRunning,
-      encrypted: settings.backupEncrypted,
-      autoStatusLabel: _autoBackupStatusText(),
-      folderLabel: backupFolderLabel(settings.externalBackupUri),
-      lastBackupLabel: _backupStatusText(),
-      // 异步算：弹层先出来，预计包体积算好后「立即备份」的说明再补上。
-      backupBytes: repository.store.backup.backupSourceBytes(),
-      lockedCount: repository.notes.where((Note note) => note.locked).length,
-    );
-    if (action == null || !mounted) {
-      return;
-    }
-    switch (action) {
-      case BackupAction.enableAuto:
-      case BackupAction.changeFolder:
-        await _chooseExternalBackupFolder();
-      case BackupAction.disableAuto:
-        await repository.updateSettings(
-          repository.settings.copyWith(clearExternalBackup: true),
-        );
-        if (mounted) {
-          _showSnack('已关闭自动备份');
-        }
-      case BackupAction.backupNow:
-        await _backupNow();
-      case BackupAction.toggleEncrypt:
-        await _toggleBackupEncryption();
-      case BackupAction.exportZip:
-        await _exportAll();
-      case BackupAction.restore:
-        await _restoreBackup();
-      case BackupAction.importMarkdown:
-        await _importMarkdown();
-    }
-  }
-
-  /// 弹层标题下的一行状态：备份成功时间 / 失败提示 / 尚无备份。
-  String _backupStatusText() {
-    if (repository.lastBackupError != null) {
-      return '上次自动备份失败，可点「立即备份」重试';
-    }
-    if (_lastBackup == null) {
-      return '还没有备份。建议先「立即备份」一次。';
-    }
-    return '最近备份：${formatListTime(_lastBackup!)}';
-  }
-
-  /// 立即生成一份应用私有备份（不进系统相册/云备份）。
-  Future<void> _backupNow() async {
-    if (_backingUp) {
-      return;
-    }
-    setState(() => _backingUp = true);
-    try {
-      await repository.createBackupNow();
-      await _refreshLastBackup();
-      if (!mounted) {
-        return;
-      }
-      _showSnack('已备份到应用私有目录');
-    } catch (error) {
-      if (!mounted) {
-        return;
-      }
-      // 空间不足单独说明：用户知道该清什么，而不是一句「失败」。
-      _showSnack(
-        error is BackupSpaceException ? error.message : '备份失败：$error',
-      );
-    } finally {
-      if (mounted) {
-        setState(() => _backingUp = false);
-      }
-    }
-  }
-
-  /// 选择文件夹并立刻导出一次：用户选完就能看到结果，不用再点一次。
-  Future<void> _chooseExternalBackupFolder() async {
-    String? uri;
-    try {
-      uri = await pickBackupDirectory();
-    } on MissingPluginException {
-      _showSnack('当前平台不支持选择文件夹');
-      return;
-    } catch (error) {
-      _showSnack('无法打开文件夹选择器：$error');
-      return;
-    }
-    if (uri == null || !mounted) {
-      return; // 用户取消
-    }
-    await repository.updateSettings(
-      repository.settings.copyWith(externalBackupUri: uri),
-    );
-    await _exportToFolder();
-  }
-
-  /// 开启 / 关闭外置备份的口令加密。
-  ///
-  /// 开启时立刻设口令并马上重跑一次备份，让用户当场拿到一份加密包；
-  /// 关闭时清掉 Keystore 密文，提示下一次备份是明文。
-  Future<void> _toggleBackupEncryption() async {
-    final NoteSettings settings = repository.settings;
-    if (settings.backupEncrypted) {
-      await repository.updateSettings(
-        settings.copyWith(backupEncrypted: false, clearBackupPassword: true),
-      );
-      if (mounted) {
-        _showSnack('已关闭加密，下次备份是明文 zip');
-      }
-      return;
-    }
-    final String? password =
-        await showBackupPasswordSheet(context, creating: true);
-    if (password == null || !mounted) {
-      return;
-    }
-    String sealed;
-    try {
-      // 自动备份需要口令时不能再让用户输入一次，只能存「Keystore 封存的密文」。
-      sealed = await const SecurityService().sealText(password);
-    } catch (error) {
-      if (mounted) {
-        _showSnack('无法保存口令：$error');
-      }
-      return;
-    }
-    await repository.updateSettings(
-      settings.copyWith(backupEncrypted: true, backupPasswordSealed: sealed),
-    );
-    if (!mounted) {
-      return;
-    }
-    if (repository.settings.externalBackupUri == null) {
-      _showSnack('已开启加密，选择文件夹后按加密方式备份');
-      return;
-    }
-    await _exportToFolder();
-  }
-
-  /// 立即把导出包写进外置目录（强制，忽略 24 小时间隔）。
-  Future<void> _exportToFolder() async {
-    final DateTime? at = await repository.runExternalBackup(force: true);
-    if (!mounted) {
-      return;
-    }
-    if (at != null) {
-      _showSnack('已备份到所选文件夹');
-      return;
-    }
-    final String? error = repository.lastExternalBackupError;
-    if (error != null) {
-      _showSnack('备份失败：$error');
-    }
-  }
-
   Future<void> _openTrash() async {
     hideSnack(context);
     await Navigator.of(context).push(
@@ -984,596 +723,11 @@ class _SettingsPageState extends State<SettingsPage> {
     await repository.updateSettings(settings.copyWith(sortOrder: picked));
   }
 
-  /// 从备份恢复：先选来源（应用内备份 / 系统文件）→ 确认覆盖 → 执行。
-  ///
-  /// 应用内备份在私有目录，系统文件管理器看不到，必须在这里列出来 ——
-  /// 否则「立即备份」「每日自动备份」永远没有恢复入口。
-  Future<void> _restoreBackup() async {
-    final String? source = await _pickRestoreSource();
-    if (source == null || !mounted) {
-      return;
-    }
-
-    String? path = source == pickBackupFileSentinel ? null : source;
-    if (source == pickBackupFileSentinel) {
-      // 只取路径，不把 zip 读进内存（大备份会 OOM）。
-      final picked = await FilePicker.platform.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: <String>['zip', 'xiaoji'],
-        withData: false,
-      );
-      path = picked?.files.single.path;
-      if (!mounted) {
-        return;
-      }
-      if (path == null) {
-        if (picked != null) {
-          _showSnack('无法读取所选文件');
-        }
-        return; // 用户取消
-      }
-    }
-    final String backupPath = path!;
-
-    File? decrypted;
-    try {
-      // 1. 加密包先要口令：解密到临时 zip，后续流程与明文包完全一致。
-      if (await isEncryptedBackup(backupPath)) {
-        if (!mounted) {
-          return;
-        }
-        final String? password =
-            await showBackupPasswordSheet(context, creating: false);
-        if (password == null || !mounted) {
-          return;
-        }
-        try {
-          decrypted = await repository.store.backup
-              .createTempExportFile('restore-decoded.zip');
-          await decryptBackupFile(
-            sourcePath: backupPath,
-            targetPath: decrypted.path,
-            password: password,
-          );
-        } on BackupPasswordException catch (error) {
-          if (mounted) {
-            _showSnack(error.message);
-          }
-          return;
-        } on MissingPluginException {
-          if (mounted) {
-            _showSnack('当前环境不支持解密备份');
-          }
-          return;
-        }
-        path = decrypted.path;
-      }
-      final String restorePath = path;
-
-      // 2. 先读摘要再确认：让用户看到「恢复的是哪一天、多少篇」，
-      //    而不是盲点一个「恢复」。旧包没有 manifest 时按条目计数。
-      BackupSummary summary;
-      try {
-        summary = await repository.store.backup.inspectBackupFile(restorePath);
-      } catch (_) {
-        // 摘要读不出来不阻止恢复（例如包被第三方工具重新压缩过）。
-        summary = const BackupSummary(noteCount: 0, assetCount: 0);
-      }
-      if (!mounted) {
-        return;
-      }
-      final bool? confirmed = await showXiaojiConfirmSheet(
-        context: context,
-        title: '从备份恢复？',
-        message: _restoreConfirmMessage(summary),
-        confirmLabel: '恢复',
-      );
-      if (confirmed != true || !mounted) {
-        return;
-      }
-
-      setState(() => _restoring = true);
-      // 整库快照恢复：先强制留一份当前数据；恢复出错时用这份快照可完整回滚。
-      await repository.store.backup.createPreRestoreSnapshot();
-      await _refreshLastBackup();
-      final (int restored, int skipped) = await _restoreFromPath(restorePath);
-      if (!mounted) {
-        return;
-      }
-      await _showRestoreResult(restored, skipped);
-    } on PlatformException catch (error) {
-      // 原生侧的空间预检/坏包提示已经是给用户看的中文，直接展示，
-      // 不要把「PlatformException(no_space, ...)」这种原文丢给用户。
-      if (mounted) {
-        _showSnack('恢复失败：${error.message ?? error.code}');
-      }
-    } catch (error) {
-      if (!mounted) {
-        return;
-      }
-      _showSnack('恢复失败：$error');
-    } finally {
-      try {
-        if (decrypted != null && await decrypted.exists()) {
-          await decrypted.delete();
-        }
-      } catch (_) {
-        // 解密出的临时 zip 是明文数据，删不掉交给 cleanTempDir 兜底。
-      }
-      if (mounted && _restoring) {
-        setState(() => _restoring = false);
-      }
-    }
-  }
-
-  /// 恢复确认文案：摘要 + 整库替换语义 + 自动快照与失败保护。
-  String _restoreConfirmMessage(BackupSummary summary) {
-    final String header = summary.hasManifest
-        ? '备份信息：${summary.label}'
-        : '旧版备份（无摘要）：${summary.label}';
-    return '$header\n\n'
-        '将用这份备份整体替换当前全部笔记与附件；备份之后新建的笔记会消失，'
-        '但恢复前会自动留一份当前快照，可再恢复回来。'
-        '回收站与历史版本不受影响；恢复失败不会改动现有数据。';
-  }
-
-  /// 原生流式恢复；桌面/测试环境没有原生通道时回退到内存版。
-  Future<(int, int)> _restoreFromPath(String path) async {
-    try {
-      return await repository.restoreFromZipFile(path);
-    } on MissingPluginException {
-      return await repository.restoreFromZip(await File(path).readAsBytes());
-    }
-  }
-
-  /// 选择恢复来源：应用内备份列表 + 「从 zip 文件选择…」。
-  Future<String?> _pickRestoreSource() async {
-    final List<BackupEntry> backups = await repository.listBackups();
-    if (!mounted) {
-      return null;
-    }
-    return showRestoreSourceMenu(context, backups: backups);
-  }
-
-  Future<void> _showRestoreResult(int restored, int skipped) {
-    return showXiaojiSheet<void>(
-      context: context,
-      builder: (BuildContext sheetContext) {
-        final sheetColors = AppColors.of(sheetContext);
-        return SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Text(
-                  restored == 0 ? '没有可恢复的内容' : '恢复完成',
-                  style: AppText.sheetTitle.copyWith(color: sheetColors.text),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  restored == 0
-                      // 选错文件（普通 zip / 别的 App 的备份）时不能报「成功」，
-                      // 否则用户会以为数据已经回来了。
-                      ? '这个文件里没有小记，可能选错了备份。现有笔记没有被改动。'
-                      : skipped == 0
-                          ? '已恢复 $restored 篇小记，并整体替换了附件。'
-                          : '恢复了 $restored 篇小记和附件，$skipped 篇文件损坏已跳过。',
-                  style: TextStyle(
-                    fontSize: AppFontSize.hint,
-                    color: sheetColors.secondary,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  /// 导出全部：原生流式打包 → 系统「另存为」。
-  ///
-  /// 全程不把 zip 读进 Dart 内存：写入 Xiaoji/tmp 的临时文件，再用
-  /// SAF 流式复制到用户选的位置；完成后删掉临时文件。
-  ///
-  /// 有锁定笔记时先问一次：默认排除（密文换机也解不开），
-  /// 也可选「包含锁定笔记（明文）」—— 后者必须先验证身份。
-  Future<void> _exportAll() async {
-    bool includeLocked = false;
-    final int lockedCount =
-        repository.notes.where((Note note) => note.locked).length;
-    if (lockedCount > 0) {
-      final bool? include = await _askExportLocked(lockedCount);
-      if (include == null || !mounted) {
-        return;
-      }
-      if (include) {
-        final bool ok = await verifyIdentity(
-          context,
-          repository: repository,
-          reason: '导出锁定笔记（明文）',
-        );
-        if (!ok || !mounted) {
-          return;
-        }
-        includeLocked = true;
-      }
-    }
-
-    final bool? encryptChoice = await _askExportEncryption();
-    if (encryptChoice == null || !mounted) {
-      return;
-    }
-    String? password;
-    if (encryptChoice) {
-      password = await showBackupPasswordSheet(context, creating: true);
-      if (password == null || !mounted) {
-        return;
-      }
-    }
-
-    setState(() => _exporting = true);
-    File? temp;
-    File? cipherTemp;
-    try {
-      final stamp = formatExportStamp(DateTime.now());
-      final bool encrypt = password != null;
-      final name =
-          'xiaoji-export-$stamp${encrypt ? encryptedBackupExtension : '.zip'}';
-      temp = await repository.store.backup
-          .createTempExportFile('xiaoji-export-$stamp.zip');
-      await repository.store.backup.buildExportZipToFile(
-        temp.path,
-        includeLocked: includeLocked,
-        encrypt: encrypt,
-      );
-      File upload = temp;
-      if (encrypt) {
-        cipherTemp = await repository.store.backup.createTempExportFile(
-            'xiaoji-export-$stamp$encryptedBackupExtension');
-        await encryptBackupFile(
-          sourcePath: temp.path,
-          targetPath: cipherTemp.path,
-          password: password,
-        );
-        upload = cipherTemp;
-      }
-      final saved = await saveFileToUser(
-        sourcePath: upload.path,
-        fileName: name,
-        // 加密包不是 zip：用通用二进制类型，避免被当压缩包打开。
-        mimeType: encrypt ? 'application/octet-stream' : null,
-      );
-      if (!mounted || saved == null) {
-        return; // 用户取消
-      }
-      await _showExportResult(
-        encrypt
-            ? '导出文件已保存到：\n$saved\n\n文件已用口令加密（.xiaoji），'
-                '恢复时需要输入同一口令。'
-            : '导出文件已保存到：\n$saved',
-      );
-    } on MissingPluginException {
-      // 桌面/测试环境没有原生通道：退回内存版 + FilePicker。
-      await _exportWithFilePicker(
-        includeLocked: includeLocked,
-        encrypted: password != null,
-      );
-    } catch (error) {
-      if (!mounted) {
-        return;
-      }
-      _showSnack('导出失败：$error');
-    } finally {
-      for (final File? file in <File?>[temp, cipherTemp]) {
-        try {
-          if (file != null && await file.exists()) {
-            await file.delete();
-          }
-        } catch (_) {
-          // 临时文件删不掉不影响导出结果。
-        }
-      }
-      if (mounted) {
-        setState(() => _exporting = false);
-      }
-    }
-  }
-
-  /// 导出前询问是否口令加密：返回 null = 取消，false = 明文，true = 加密。
-  Future<bool?> _askExportEncryption() {
-    return showXiaojiSheet<bool>(
-      context: context,
-      builder: (BuildContext sheetContext) {
-        final AppColors colors = AppColors.of(sheetContext);
-        Widget tile({
-          required IconData icon,
-          required String label,
-          required String subtitle,
-          required bool value,
-        }) {
-          return InkWell(
-            onTap: () => Navigator.of(sheetContext).pop(value),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-              child: Row(
-                children: <Widget>[
-                  Icon(icon, size: AppIcon.action, color: colors.text),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        Text(
-                          label,
-                          style: TextStyle(
-                            fontSize: AppFontSize.summary,
-                            color: colors.text,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          subtitle,
-                          style: TextStyle(
-                            fontSize: AppFontSize.meta,
-                            height: 1.5,
-                            color: colors.tertiary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-        }
-
-        return SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 6, 20, 8),
-                  child: Text(
-                    '导出 zip',
-                    style: AppText.sheetTitle.copyWith(color: colors.text),
-                  ),
-                ),
-                tile(
-                  icon: Icons.archive_outlined,
-                  label: '明文 zip（默认）',
-                  subtitle: '任何拿到文件的人都能直接打开',
-                  value: false,
-                ),
-                tile(
-                  icon: Icons.enhanced_encryption_outlined,
-                  label: '口令加密（.xiaoji）',
-                  subtitle: 'AES-256；恢复时需要同一口令，忘记无法找回',
-                  value: true,
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  /// 有锁定笔记时的导出选项：默认排除，或明文导出（需另外验证身份）。
-  ///
-  /// 返回 null = 用户取消；false = 不含锁定笔记；true = 含锁定笔记（明文）。
-  Future<bool?> _askExportLocked(int count) {
-    return showXiaojiSheet<bool>(
-      context: context,
-      builder: (BuildContext sheetContext) {
-        final AppColors colors = AppColors.of(sheetContext);
-        Widget tile({
-          required IconData icon,
-          required String label,
-          required String subtitle,
-          required bool value,
-        }) {
-          return InkWell(
-            onTap: () => Navigator.of(sheetContext).pop(value),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-              alignment: Alignment.centerLeft,
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: Icon(icon, size: AppIcon.action, color: colors.text),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        Text(
-                          label,
-                          style: TextStyle(
-                              fontSize: AppFontSize.summary,
-                              color: colors.text),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          subtitle,
-                          style: TextStyle(
-                            fontSize: AppFontSize.meta,
-                            height: 1.5,
-                            color: colors.tertiary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-        }
-
-        return SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 6, 20, 8),
-                  child: Text(
-                    '有 $count 篇锁定笔记',
-                    style: AppText.caption.copyWith(color: colors.tertiary),
-                  ),
-                ),
-                tile(
-                  icon: Icons.lock_outline_rounded,
-                  label: '导出（不含锁定笔记）',
-                  subtitle: '默认。锁定正文是设备加密的，换机后也无法解密。',
-                  value: false,
-                ),
-                tile(
-                  icon: Icons.lock_open_outlined,
-                  label: '导出（含锁定笔记，明文）',
-                  subtitle: '会把锁定正文解密后写进 zip，需要先验证身份。',
-                  value: true,
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  /// 内存版导出（仅原生通道不可用的桌面/测试环境）。
-  ///
-  /// 与主通道保持同样的隐私语义：默认排除锁定笔记；这里没有原生解密
-  /// 能力，选「明文导出」只能把密文原样带出，并在结果里明确说明。
-  Future<void> _exportWithFilePicker({
-    required bool includeLocked,
-    required bool encrypted,
-  }) async {
-    if (encrypted) {
-      // 没有原生加密通道的桌面/测试环境：宁可失败，也不能把
-      // 用户以为「已经加密」的明文 zip 存出去。
-      _showSnack('当前环境不支持口令加密导出');
-      return;
-    }
-    try {
-      final excludeIds = includeLocked
-          ? const <String>{}
-          : repository.notes
-              .where((Note note) => note.locked)
-              .map((Note note) => note.id)
-              .toSet();
-      final data = await repository.store.backup.buildExportZip(
-        excludeNoteIds: excludeIds,
-      );
-      final stamp = formatExportStamp(DateTime.now());
-      final saved = await FilePicker.platform.saveFile(
-        fileName: 'xiaoji-export-$stamp.zip',
-        type: FileType.custom,
-        allowedExtensions: <String>['zip'],
-        bytes: data,
-      );
-      if (!mounted || saved == null) {
-        return;
-      }
-      await _showExportResult(
-        '导出文件已保存到：\n$saved'
-        '${includeLocked ? '\n\n当前环境不支持解密，锁定笔记以密文保留。' : ''}',
-      );
-    } catch (error) {
-      if (mounted) {
-        _showSnack('导出失败：$error');
-      }
-    }
-  }
-
-  Future<void> _showExportResult(String message) {
-    return showXiaojiSheet<void>(
-      context: context,
-      builder: (BuildContext sheetContext) =>
-          _ExportResultSheet(message: message),
-    );
-  }
-
   void _showSnack(String text) {
     showSnack(context, message: text);
   }
 }
 
-/// 备份结果弹层：标题 + 多行说明 + 单个「好」按钮。
-class _ExportResultSheet extends StatelessWidget {
-  const _ExportResultSheet({required this.message});
-
-  final String message;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = AppColors.of(context);
-    return SafeArea(
-      top: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Text(
-              '备份文件已保存',
-              style: AppText.sheetTitle.copyWith(color: colors.text),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              message,
-              style: TextStyle(
-                fontSize: AppFontSize.labelLg,
-                height: 1.7,
-                color: colors.secondary,
-              ),
-            ),
-            const SizedBox(height: 20),
-            SizedBox(
-              width: double.infinity,
-              height: AppSize.button,
-              child: TextButton(
-                onPressed: () => Navigator.of(context).pop(),
-                style: TextButton.styleFrom(
-                  backgroundColor: colors.surface2,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(AppRadius.button),
-                  ),
-                ),
-                child: Text(
-                  '好',
-                  style: TextStyle(
-                    fontSize: AppFontSize.body,
-                    height: 1,
-                    fontWeight: AppWeight.medium,
-                    color: colors.accent,
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
 
 /// 人类可读的字节数：B / KB / MB / GB。
 String _formatBytes(int bytes) {

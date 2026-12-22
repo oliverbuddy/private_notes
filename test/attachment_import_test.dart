@@ -316,13 +316,14 @@ void main() {
   });
 
   group('分享 Markdown', () {
-    test('文件名来自标题：去掉非法字符、限长、以 .md 结尾', () {
+    test('文件名来自正文首行：去掉 Markdown、非法字符并限长', () {
       expect(markdownFileName('周五回顾'), '周五回顾.md');
       expect(markdownFileName('a/b\\c:d*e?f"g<h>i|j'), 'a b c d e f g h i j.md');
       expect(markdownFileName('  '), '小记.md');
       expect(markdownFileName(''), '小记.md');
       expect(markdownFileName('x' * 100).length, 60 + 3);
-      expect(markdownFileName('第一行\n第二行'), '第一行 第二行.md');
+      expect(markdownFileName('第一行\n第二行'), '第一行.md');
+      expect(markdownFileName('# 标题\n正文'), '标题.md');
     });
 
     test('文件内容与正文逐字一致：不加 frontmatter、不加落款', () async {
@@ -332,7 +333,6 @@ void main() {
 
       final File file = await writeMarkdownShareFile(
         body: body,
-        title: '标题',
         directory: directory,
       );
 
@@ -340,16 +340,16 @@ void main() {
       expect(await file.readAsString(), body);
     });
 
-    test('同一标题再分享一次：覆盖同一份文件，不堆积', () async {
+    test('同一首行再分享一次：覆盖同一份文件，不堆积', () async {
       final Directory directory = Directory.systemTemp.createTempSync('xiaoji_md_share_');
       addTearDown(() => directory.deleteSync(recursive: true));
 
-      await writeMarkdownShareFile(body: '第一版', title: '标题', directory: directory);
-      await writeMarkdownShareFile(body: '第二版', title: '标题', directory: directory);
+      await writeMarkdownShareFile(body: '# 标题\n第一版', directory: directory);
+      await writeMarkdownShareFile(body: '# 标题\n第二版', directory: directory);
 
       final List<File> files = directory.listSync().whereType<File>().toList();
       expect(files, hasLength(1));
-      expect(files.single.readAsStringSync(), '第二版');
+      expect(files.single.readAsStringSync(), '# 标题\n第二版');
     });
   });
 }

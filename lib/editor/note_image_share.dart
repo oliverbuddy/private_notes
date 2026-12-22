@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../util/media_saver.dart';
+import '../util/share_file_name.dart';
 
 /// 把详情页的内容生成整篇长图并调起系统分享。
 ///
@@ -21,6 +22,7 @@ import '../util/media_saver.dart';
 /// 不修改正文宽度、不打断阅读。日期取笔记的最后更新时间。
 Future<void> shareNoteAsImage({
   required RenderObject documentLayout,
+  required String body,
   required Color background,
   DateTime? updatedAt,
 }) async {
@@ -30,18 +32,18 @@ Future<void> shareNoteAsImage({
     updatedAt: updatedAt,
   );
 
-  final Directory dir = await getTemporaryDirectory();
-  final File file = File(
-    p.join(
-      dir.path,
-      'xiaoji-share-${DateTime.now().millisecondsSinceEpoch}.png',
-    ),
-  );
+  final Directory root = await getTemporaryDirectory();
+  final Directory dir = Directory(p.join(root.path, 'xiaoji-share'));
+  await dir.create(recursive: true);
+  final File file = File(p.join(dir.path, imageShareFileName(body)));
   await file.writeAsBytes(bytes, flush: true);
   // 缓存目录里只留最近一天的分享图，避免长期使用越堆越多。
   await _cleanupOldShareImages(dir);
   await shareImageFile(file.path);
 }
+
+/// 分享图片文件名：与 Markdown 共用正文首行规则。
+String imageShareFileName(String body) => '${shareFileBaseName(body)}.png';
 
 /// 输出图片的目标宽度（像素），主流分享图的清晰度。
 const double _targetWidthPx = 1080;
@@ -264,8 +266,7 @@ Future<void> _cleanupOldShareImages(Directory dir) async {
   try {
     final DateTime deadline = DateTime.now().subtract(const Duration(days: 1));
     await for (final FileSystemEntity entity in dir.list()) {
-      if (entity is! File ||
-          !p.basename(entity.path).startsWith('xiaoji-share-')) {
+      if (entity is! File || p.extension(entity.path) != '.png') {
         continue;
       }
       if (entity.statSync().modified.isBefore(deadline)) {

@@ -1899,23 +1899,10 @@ class _NewEditorPageState extends State<NewEditorPage>
     if (action == null || !mounted) {
       return;
     }
-    // 「分享与导出」是二级菜单：四个导出动作收在这里，一级菜单保持 ≤6 项。
-    if (action == 'share') {
-      final String? picked = await showXiaojiActionSheet<String>(
-        context: context,
-        title: '分享与导出',
-        actions: buildShareExportActions(_currentNote),
-      );
-      if (picked == null || !mounted) {
-        return;
-      }
-      await _runNoteMenuAction(picked);
-      return;
-    }
     await _runNoteMenuAction(action);
   }
 
-  /// 详情页「更多」菜单（含「分享与导出」二级菜单）的动作分发。
+  /// 详情页「更多」菜单的动作分发。
   Future<void> _runNoteMenuAction(String action) async {
     switch (action) {
       case 'pin':
@@ -1923,9 +1910,6 @@ class _NewEditorPageState extends State<NewEditorPage>
         break;
       case 'copy':
         await _copyBody();
-        break;
-      case 'source':
-        await _showMarkdownSource();
         break;
       case 'shareImage':
         await _shareAsImage();
@@ -2162,18 +2146,6 @@ class _NewEditorPageState extends State<NewEditorPage>
     return buffer.toString();
   }
 
-  /// 查看正文的 Markdown 源码（Typora 的源码模式）。
-  ///
-  /// 只读：让用户确认自己的数据到底长什么样，也方便整篇复制出去。
-  Future<void> _showMarkdownSource() async {
-    final String markdown = serializeDocumentToXiaojiMarkdown(_document);
-    await showXiaojiSheet<void>(
-      context: context,
-      builder: (BuildContext sheetContext) =>
-          _MarkdownSourceSheet(markdown: markdown),
-    );
-  }
-
   /// 把正文作为 `.md` 文件交给系统分享面板。
   ///
   /// 文件内容就是正文的原始 Markdown 源码：不带 frontmatter、不加落款、
@@ -2190,7 +2162,7 @@ class _NewEditorPageState extends State<NewEditorPage>
     final String body = serializeDocumentToXiaojiMarkdown(_document);
     try {
       final bool shared =
-          await shareNoteAsMarkdown(body: body, title: _currentNote.title);
+          await shareNoteAsMarkdown(body: body);
       if (!shared && mounted) {
         _showHint('当前设备不支持分享文件');
       }
@@ -2237,6 +2209,7 @@ class _NewEditorPageState extends State<NewEditorPage>
     try {
       await shareNoteAsImage(
         documentLayout: layout,
+        body: serializeDocumentToXiaojiMarkdown(_document),
         background: colors.page,
         // 落款日期用笔记最后更新时间，不是导出时间。
         updatedAt: _updated,
@@ -5365,120 +5338,6 @@ class _VersionHistorySheet extends StatelessWidget {
                     ),
                   );
                 },
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Markdown 源码弹层：只读、等宽、可复制。
-///
-/// 不做编辑：源码就是存储格式，直接改会绕过编辑器的结构校验（表格列数、
-/// 附件路径这类东西写坏了页面会崩）。要看、要复制都行，改请回正文。
-class _MarkdownSourceSheet extends StatefulWidget {
-  const _MarkdownSourceSheet({required this.markdown});
-
-  final String markdown;
-
-  @override
-  State<_MarkdownSourceSheet> createState() => _MarkdownSourceSheetState();
-}
-
-class _MarkdownSourceSheetState extends State<_MarkdownSourceSheet> {
-  final ScrollController _scrollController = ScrollController();
-
-  /// 复制成功后就地改按钮文案。
-  ///
-  /// 底部的 snack 提示会被弹层本身挡住（SnackBar 在 Scaffold 内，弹层在
-  /// Navigator overlay 之上），用户点了「复制」看不到任何反馈。
-  bool _copied = false;
-
-  @override
-  void dispose() {
-    _scrollController.dispose();
-    super.dispose();
-  }
-
-  Future<void> _copy() async {
-    await Clipboard.setData(ClipboardData(text: widget.markdown));
-    if (!mounted) {
-      return;
-    }
-    setState(() => _copied = true);
-    showSnack(context, message: '已复制 Markdown 源码');
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final AppColors colors = AppColors.of(context);
-    return SafeArea(
-      top: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            Row(
-              children: <Widget>[
-                Expanded(
-                  child: Text(
-                    'Markdown 源码',
-                    style: AppText.sheetTitle.copyWith(color: colors.text),
-                  ),
-                ),
-                TextButton(
-                  onPressed:
-                      widget.markdown.isEmpty ? null : _copy,
-                  child: Text(_copied ? '已复制' : '复制'),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            ConstrainedBox(
-              // 最多占六成屏：再长就滚动，关闭按钮永远留在原地。
-              constraints: BoxConstraints(
-                maxHeight: MediaQuery.sizeOf(context).height * 0.62,
-              ),
-              child: Container(
-                decoration: BoxDecoration(
-                  color: colors.surface2,
-                  borderRadius: BorderRadius.circular(AppRadius.block),
-                ),
-                padding: const EdgeInsets.all(12),
-                // 不要用 SelectableText：它和全局的 BouncingScrollPhysics
-                // 抢手势，真机上拖动源码完全不滚动（用户反馈「不能往下滑」，
-                // 只能看到第一屏）。SelectionArea + Text 是 Material 3 推荐
-                // 的组合：长按仍可选中复制，普通拖动交给外层滚动。
-                // 附件预览页踩过同一个坑，这里保持同一套写法。
-                child: Scrollbar(
-                  controller: _scrollController,
-                  child: SingleChildScrollView(
-                    controller: _scrollController,
-                    child: SelectionArea(
-                      child: Text(
-                        widget.markdown.isEmpty ? '（空笔记）' : widget.markdown,
-                        style: TextStyle(
-                          fontFamily: 'monospace',
-                          fontSize: AppFontSize.meta,
-                          height: 1.6,
-                          color: colors.text,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            SizedBox(
-              height: AppSize.button,
-              child: FilledButton(
-                onPressed: () => Navigator.of(context).pop(),
-                child: const Text('关闭'),
               ),
             ),
           ],

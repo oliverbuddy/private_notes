@@ -120,7 +120,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('关于页：语法速查与数据与隐私说明都在这里，且速查能打开', (
+  testWidgets('关于页只保留应用身份与元信息，不再重复备份说明和语法帮助', (
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(
@@ -128,20 +128,27 @@ void main() {
     );
     await _pumpFrames(tester);
 
-    expect(find.text('使用帮助'), findsOneWidget);
-    expect(find.text('Markdown 语法速查'), findsOneWidget);
-    // 说明直接铺开读，不再套「点开—知道了」的空弹层。
-    expect(find.text('数据与隐私'), findsOneWidget);
-    expect(find.text('存放位置'), findsOneWidget);
-    expect(find.text('卸载风险'), findsOneWidget);
-    expect(find.text('自动备份'), findsOneWidget);
-    expect(find.text('锁定笔记'), findsOneWidget);
-    expect(find.text('知道了'), findsNothing);
+    expect(find.text('开源许可'), findsOneWidget);
+    expect(find.text('联系作者'), findsOneWidget);
+    expect(find.text('项目主页'), findsOneWidget);
+    expect(find.text('使用帮助'), findsNothing);
+    expect(find.text('Markdown 语法速查'), findsNothing);
+    expect(find.text('数据与隐私'), findsNothing);
+    expect(find.text('存放位置'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 
-    await tester.tap(find.text('Markdown 语法速查'));
+  testWidgets('设置页备份入口进入独立页面', (WidgetTester tester) async {
+    final NoteRepository repository = await _openRepository(tester);
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light(),
+      home: SettingsPage(repository: repository),
+    ));
+    await _pumpFrames(tester);
+    await tester.tap(find.text('备份与恢复'));
     await tester.pumpAndSettle();
-    expect(find.text('Markdown 语法'), findsOneWidget);
-    expect(find.text('块级'), findsOneWidget);
+    expect(find.text('立即备份'), findsOneWidget);
+    expect(find.text('从备份恢复'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

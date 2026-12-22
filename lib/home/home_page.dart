@@ -12,7 +12,6 @@ import 'package:flutter/services.dart'
 import '../app/shortcuts.dart';
 import '../data/note_repository.dart';
 import '../editor/block.dart';
-import '../editor/note_markdown_share.dart';
 import '../editor/lab/image_display_size.dart';
 import '../editor/lab/new_editor_page.dart';
 import '../editor/tag_editor_sheet.dart';
@@ -410,8 +409,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (haptic) {
       HapticFeedback.mediumImpact();
     }
-    // 列表长按与详情「更多」共用同一份动作定义（图标、文案、顺序一致），
-    // 列表侧只是少了需要正文的「复制文本 / 历史版本」。
+    // 首页只放快速整理与转发动作；内容操作在详情页完成。
     final String firstLine =
         note.locked ? '' : plainSummary(note.body).split('\n').first.trim();
     // 锁定笔记用明文标题，找到目标后不必先解锁才知道是哪条。
@@ -434,8 +432,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       case 'shareImage':
         // 分享图依赖详情页的真实渲染结果，先打开详情再自动触发分享。
         await _openEditor(note, shareOnOpen: true);
-      case 'shareMarkdown':
-        await _shareNoteAsMarkdown(note);
       case 'lock':
         if (note.locked) {
           await _unlockNote(note);
@@ -444,26 +440,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         }
       case 'delete':
         await _confirmDelete(note);
-    }
-  }
-
-  /// 把笔记正文作为 `.md` 文件交给系统分享面板。
-  Future<void> _shareNoteAsMarkdown(Note note) async {
-    if (note.body.trim().isEmpty) {
-      showSnack(context, message: '空白笔记没有可分享的内容');
-      return;
-    }
-    try {
-      final bool shared =
-          await shareNoteAsMarkdown(body: note.body, title: note.title);
-      if (!shared && mounted) {
-        showSnack(context, message: '当前设备不支持分享文件');
-      }
-    } catch (error) {
-      if (!mounted) {
-        return;
-      }
-      showSnack(context, message: '分享失败：$error');
     }
   }
 

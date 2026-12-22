@@ -8,39 +8,128 @@ import '../ui/show_sheet.dart';
 import '../util/attachment_limits.dart';
 import '../util/date_format.dart';
 
-/// 「备份与恢复」弹层里可以触发的动作。
-///
-/// 弹层只负责呈现和选择，真正的备份/恢复逻辑仍留在 [SettingsPage]，
-/// 避免 UI 与数据操作耦合（后续上平板/桌面端时，弹层可以换成对话框，
-/// 动作定义不用动）。
-enum BackupAction {
-  /// 开启「自动备份到文件夹」（需要选择目录）。
-  enableAuto,
+/// 一次导出选择：是否包含锁定笔记明文、是否口令加密。
+class BackupExportOptions {
+  const BackupExportOptions({
+    required this.includeLocked,
+    required this.encrypt,
+  });
 
-  /// 关闭「自动备份到文件夹」。
-  disableAuto,
-
-  /// 更换已选的备份文件夹。
-  changeFolder,
-
-  /// 开启 / 关闭「外置备份口令加密」。
-  toggleEncrypt,
-
-  /// 立即备份到应用内。
-  backupNow,
-
-  /// 导出 zip（换机 / 归档）。
-  exportZip,
-
-  /// 从备份恢复。
-  restore,
-
-  /// 导入外部 Markdown 文件（一次性、低频，和恢复同属「把外部数据拿进来」）。
-  importMarkdown,
+  final bool includeLocked;
+  final bool encrypt;
 }
 
 /// 恢复来源里「从文件选择」的哨兵值。
 const String pickBackupFileSentinel = '__pick_backup_file__';
+
+/// 导出选项合并成一个弹层，避免连续询问锁定笔记与加密方式。
+Future<BackupExportOptions?> showBackupExportOptionsSheet(
+  BuildContext context, {
+  required int lockedCount,
+}) {
+  bool includeLocked = false;
+  bool encrypt = false;
+  return showXiaojiSheet<BackupExportOptions>(
+    context: context,
+    builder: (BuildContext sheetContext) => StatefulBuilder(
+      builder: (BuildContext context, StateSetter setState) {
+        final AppColors colors = AppColors.of(context);
+        return _ExportOptionsBody(
+          colors: colors,
+          lockedCount: lockedCount,
+          includeLocked: includeLocked,
+          encrypt: encrypt,
+          onIncludeLocked: (bool value) => setState(() => includeLocked = value),
+          onEncrypt: (bool value) => setState(() => encrypt = value),
+          onContinue: () => Navigator.of(sheetContext).pop(
+            BackupExportOptions(includeLocked: includeLocked, encrypt: encrypt),
+          ),
+        );
+      },
+    ),
+  );
+}
+
+class _ExportOptionsBody extends StatelessWidget {
+  const _ExportOptionsBody({
+    required this.colors,
+    required this.lockedCount,
+    required this.includeLocked,
+    required this.encrypt,
+    required this.onIncludeLocked,
+    required this.onEncrypt,
+    required this.onContinue,
+  });
+
+  final AppColors colors;
+  final int lockedCount;
+  final bool includeLocked;
+  final bool encrypt;
+  final ValueChanged<bool> onIncludeLocked;
+  final ValueChanged<bool> onEncrypt;
+  final VoidCallback onContinue;
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      top: false,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 6, 20, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Text('导出到文件',
+                style: AppText.sheetTitle.copyWith(color: colors.text)),
+            const SizedBox(height: 12),
+            if (lockedCount > 0) ...<Widget>[
+              _option(context, '不含锁定笔记（默认）', false, includeLocked,
+                  onIncludeLocked),
+              _option(context, '含锁定笔记（明文）', true, includeLocked,
+                  onIncludeLocked),
+              const SizedBox(height: 12),
+            ],
+            _option(context, '明文 zip', false, encrypt, onEncrypt),
+            _option(context, '口令加密', true, encrypt, onEncrypt),
+            const SizedBox(height: 16),
+            AppSheetButton(
+              label: '继续',
+              background: colors.fabBackground,
+              foreground: colors.fabForeground,
+              onTap: onContinue,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _option(BuildContext context, String label, bool value, bool groupValue,
+      ValueChanged<bool> onChanged) {
+    return AppPressable(
+      onTap: () => onChanged(value),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        child: Row(
+          children: <Widget>[
+            Icon(
+              groupValue == value
+                  ? Icons.radio_button_checked_rounded
+                  : Icons.radio_button_off_rounded,
+              size: AppIcon.action,
+              color: groupValue == value ? colors.accent : colors.tertiary,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(label,
+                  style: AppText.body.copyWith(color: colors.text)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
 
 /// 把 SAF 树 URI 解析成用户看得懂的文件夹名。
 ///
@@ -82,168 +171,6 @@ String backupFolderLabel(String? treeUri) {
   } catch (_) {
     return '已选择';
   }
-}
-
-/// 「备份与恢复」总入口。
-///
-/// 设计对齐主流笔记 App（滴答清单的「备份与还原」、Bear/Joplin 的
-/// 自动备份设置）：只保留一个入口，内部把「自动备份」做成开关，
-/// 手动动作按用户意图命名（立即备份 / 导出 zip / 从备份恢复），
-/// 不再把「备份」和「自动备份到文件夹」并排成两个看起来差不多的按钮。
-Future<BackupAction?> showBackupMenu(
-  BuildContext context, {
-  required bool autoEnabled,
-  required bool autoBusy,
-  required bool encrypted,
-  required String autoStatusLabel,
-  required String folderLabel,
-  required String lastBackupLabel,
-  Future<int>? backupBytes,
-  int lockedCount = 0,
-}) {
-  return showXiaojiSheet<BackupAction>(
-    context: context,
-    builder: (BuildContext sheetContext) {
-      final AppColors colors = AppColors.of(sheetContext);
-
-      String autoSubtitle() {
-        // 只说「现在是什么状态、数据在哪」，不讲实现原理。
-        if (!autoEnabled) {
-          return '每天自动备份到应用内（保留 2 份）';
-        }
-        return autoStatusLabel.isEmpty
-            ? '当前文件夹：$folderLabel'
-            : '当前文件夹：$folderLabel · $autoStatusLabel';
-      }
-
-      return SafeArea(
-        top: false,
-        // 锁定提示 + 全部动作在矮屏上会超过一屏：允许滚动，底部按钮
-        // 不被裁掉（内容未超高时 SingleChildScrollView 仍按内容高度收缩）。
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 6, 20, 2),
-                child: Text(
-                  '备份与恢复',
-                  style: AppText.sheetTitle.copyWith(color: colors.text),
-                ),
-              ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 20, 8),
-              child: Text(
-                lastBackupLabel,
-                style: TextStyle(
-                  fontSize: AppFontSize.meta,
-                  height: 1.5,
-                  color: colors.tertiary,
-                ),
-              ),
-            ),
-            _SwitchRow(
-              title: '自动备份到文件夹',
-              subtitle: autoSubtitle(),
-              value: autoEnabled,
-              enabled: !autoBusy,
-              onChanged: () => Navigator.of(sheetContext).pop(
-                autoEnabled
-                    ? BackupAction.disableAuto
-                    : BackupAction.enableAuto,
-              ),
-            ),
-            if (autoEnabled)
-              _ActionRow(
-                icon: Icons.folder_outlined,
-                label: '更换文件夹',
-                subtitle: folderLabel,
-                onTap: () =>
-                    Navigator.of(sheetContext).pop(BackupAction.changeFolder),
-              ),
-            if (autoEnabled)
-              _SwitchRow(
-                title: '加密备份包',
-                subtitle: encrypted
-                    ? '打开备份需要口令'
-                    : '明文 zip，网盘同步时会原样上传',
-                value: encrypted,
-                enabled: !autoBusy,
-                onChanged: () =>
-                    Navigator.of(sheetContext).pop(BackupAction.toggleEncrypt),
-              ),
-            if (lockedCount > 0)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 2, 20, 8),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Icon(
-                      Icons.lock_outline_rounded,
-                      size: AppIcon.chip,
-                      color: colors.secondary,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        '有 $lockedCount 篇锁定笔记：外置自动备份与默认导出不含它们；'
-                        '应用内备份只含密文，卸载后无法解密。',
-                        style: TextStyle(
-                          fontSize: AppFontSize.meta,
-                          height: 1.5,
-                          color: colors.tertiary,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            _Hairline(colors: colors),
-            // 附件会完整进备份（恢复是附件目录整体替换，不能排除）：给出
-            // 预计包体积，用户才知道备份为什么大、为什么提示空间不足。
-            FutureBuilder<int>(
-              future: backupBytes,
-              builder: (BuildContext context, AsyncSnapshot<int> snapshot) {
-                const String base = '存到应用内';
-                return _ActionRow(
-                  icon: Icons.save_outlined,
-                  label: '立即备份',
-                  subtitle: snapshot.hasData
-                      ? '$base · 预计 ${storageSizeLabel(snapshot.data!)}'
-                      : base,
-                  onTap: () =>
-                      Navigator.of(sheetContext).pop(BackupAction.backupNow),
-                );
-              },
-            ),
-            _ActionRow(
-              icon: Icons.file_upload_outlined,
-              label: '导出 zip 文件…',
-              subtitle: '换机或归档，可含锁定笔记明文',
-              onTap: () =>
-                  Navigator.of(sheetContext).pop(BackupAction.exportZip),
-            ),
-            _ActionRow(
-              icon: Icons.restore_rounded,
-              label: '从备份恢复',
-              subtitle: '选一份备份或 zip，整体恢复到备份时',
-              onTap: () => Navigator.of(sheetContext).pop(BackupAction.restore),
-            ),
-            _ActionRow(
-              icon: Icons.file_download_outlined,
-              label: '导入 Markdown 文件…',
-              subtitle: '从其它 App 导入 .md（不含图片）',
-              onTap: () =>
-                  Navigator.of(sheetContext).pop(BackupAction.importMarkdown),
-            ),
-              const SizedBox(height: 8),
-            ],
-          ),
-        ),
-      );
-    },
-  );
 }
 
 /// 「从备份恢复」的来源选择。
@@ -323,78 +250,15 @@ Future<String?> showRestoreSourceMenu(
   );
 }
 
-/// 开关行：整行可点，右侧是标准开关。
-class _SwitchRow extends StatelessWidget {
-  const _SwitchRow({
-    required this.title,
-    required this.subtitle,
-    required this.value,
-    required this.enabled,
-    required this.onChanged,
-  });
-
-  final String title;
-  final String subtitle;
-  final bool value;
-  final bool enabled;
-  final VoidCallback onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final AppColors colors = AppColors.of(context);
-    return AppPressable(
-      onTap: enabled ? onChanged : null,
-      pressedScale: 1,
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(16, 10, 12, 10),
-        child: Row(
-          children: <Widget>[
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text(
-                    title,
-                    style: TextStyle(
-                      fontSize: AppFontSize.body,
-                      color: enabled ? colors.text : colors.tertiary,
-                    ),
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    subtitle,
-                    style: TextStyle(
-                      fontSize: AppFontSize.caption,
-                      height: 1.5,
-                      color: colors.tertiary,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            Switch(
-              value: value,
-              onChanged: enabled ? (_) => onChanged() : null,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// 动作行：标题 + 可选副标题 + 右侧箭头。
+/// 来源选择行：整行可点。
 class _ActionRow extends StatelessWidget {
   const _ActionRow({
     required this.label,
     required this.onTap,
-    this.subtitle,
     this.icon,
   });
 
   final String label;
-  final String? subtitle;
   final IconData? icon;
   final VoidCallback onTap;
 
@@ -413,26 +277,10 @@ class _ActionRow extends StatelessWidget {
               const SizedBox(width: 12),
             ],
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text(
-                    label,
-                    style: TextStyle(
-                        fontSize: AppFontSize.summary, color: colors.text),
-                  ),
-                  if (subtitle != null) ...<Widget>[
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle!,
-                      style: TextStyle(
-                        fontSize: AppFontSize.caption,
-                        height: 1.5,
-                        color: colors.tertiary,
-                      ),
-                    ),
-                  ],
-                ],
+              child: Text(
+                label,
+                style: TextStyle(
+                    fontSize: AppFontSize.summary, color: colors.text),
               ),
             ),
             Icon(Icons.chevron_right_rounded,
@@ -445,6 +293,27 @@ class _ActionRow extends StatelessWidget {
 }
 
 /// 备份列表里的一条：时间为主、类型为辅。
+class _Hairline extends StatelessWidget {
+  const _Hairline({required this.colors});
+
+  final AppColors colors;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 0.5,
+      margin: const EdgeInsets.only(left: 20),
+      color: colors.dividerStrong,
+    );
+  }
+}
+
+/// 备份口令输入弹层。
+///
+/// [creating] 为 true 时输入两次（设置新口令），false 时输入一次（恢复）。
+/// 口令只在内存里交给原生加密，不写入任何文件；外置备份需要的副本
+/// 由 Keystore 封存（见 NoteSettings.backupPasswordSealed）。
+/// 返回 null 表示用户取消。
 class _BackupEntryRow extends StatelessWidget {
   const _BackupEntryRow({required this.entry, required this.onTap});
 
@@ -504,27 +373,6 @@ class _BackupEntryRow extends StatelessWidget {
   }
 }
 
-class _Hairline extends StatelessWidget {
-  const _Hairline({required this.colors});
-
-  final AppColors colors;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      height: 0.5,
-      margin: const EdgeInsets.only(left: 20),
-      color: colors.dividerStrong,
-    );
-  }
-}
-
-/// 备份口令输入弹层。
-///
-/// [creating] 为 true 时输入两次（设置新口令），false 时输入一次（恢复）。
-/// 口令只在内存里交给原生加密，不写入任何文件；外置备份需要的副本
-/// 由 Keystore 封存（见 NoteSettings.backupPasswordSealed）。
-/// 返回 null 表示用户取消。
 Future<String?> showBackupPasswordSheet(
   BuildContext context, {
   required bool creating,
