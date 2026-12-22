@@ -172,10 +172,16 @@ void main() {
           File('.github/workflows/release.yml').readAsStringSync();
       expect(workflow, contains('--target-platform android-arm64'));
       expect(workflow, isNot(contains('android-arm,android-arm64')));
-      expect(workflow, isNot(contains('--split-per-abi')));
       expect(workflow, contains('cache: gradle'));
       expect(workflow, contains('app-release.apk'));
       expect(workflow, isNot(contains('2016 年前的老设备')));
+      // 注释里会提到历史 --split-per-abi 来解释 versionCode 根因，
+      // 所以只校验真正的构建命令块（flutter build apk ... --no-pub）。
+      final int start = workflow.indexOf('flutter build apk');
+      final int end = workflow.indexOf('--no-pub', start);
+      expect(start, greaterThanOrEqualTo(0));
+      expect(end, greaterThan(start));
+      expect(workflow.substring(start, end), isNot(contains('--split-per-abi')));
     });
 
     test('Gradle 开启并行与构建缓存，并剔除 v7a 残留 so', () {
@@ -191,7 +197,7 @@ void main() {
 
     test('README 与落地页不再引导老设备包', () {
       final String readme = File('README.md').readAsStringSync();
-      expect(readme, isNot(contains('--split-per-abi')));
+      expect(readme, isNot(contains('flutter build apk --release --split-per-abi')));
       expect(readme, isNot(contains('armeabi-v7a` |')));
       final String site = File('docs/index.html').readAsStringSync();
       expect(site, isNot(contains('老设备选')));

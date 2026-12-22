@@ -37,6 +37,10 @@ android {
         // is added automatically by Flutter. (https://developer.android.com/studio/build/configure-apk-splits#configure-APK-versions)
         // You can force using the value of versionCode by specifying the `-P force-version-code-ignoring-abi=true`
         // flag during build.
+        // 历史拆包产物带 2000 偏移（arm64-v8a ABI_VERSION=2），1.34.0 的
+        // versionCode 达到 2135；现已只出 arm64 单包、不再拆包，因此
+        // pubspec 的 buildNumber 必须保持在 2136 及以上递增，否则用户
+        // 覆盖安装会被 Android 判定为降级。CI 有 versionCode 单调校验。
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }

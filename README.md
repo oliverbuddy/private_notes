@@ -118,6 +118,13 @@ pinned: true
 - **原生通道**：`xiaoji/native`（Android Kotlin）：流式 zip 打包/解压、AES-256-GCM、PBKDF2、Keystore、系统身份验证、截屏保护与 SAF 目录写入。
 - **设计 token**：圆角走 `AppRadius`（block 8 / card 16 / button 20 / chip 4 / thumb 8 / search 18 / fab 20 / pill 999），大面容器统一 `AppShape` 连续圆角，0.5dp 细描边用 `AppColors.hairline`；字号统一 `AppFontSize`，不散落魔法值。
 
+## 1.35.1 更新
+
+修复 1.35.0 无法覆盖安装的问题，无功能变化。
+
+- **根因**：此前 `--split-per-abi` 会由 Flutter 自动给 versionCode 加 `1000 × ABI_VERSION` 偏移（arm64-v8a = 2），1.34.0 arm64 包的 versionCode 是 `2135`；1.35.0 去掉拆包后只剩裸 buildNumber `136`，Android 判定为降级安装而拒绝。
+- **修复**：buildNumber 抬到 `2136` 并从此处继续递增，保证始终高于历史拆分包的 versionCode；`release.yml` 增加构建后 aapt2 校验（versionCode 必须 > 2135），防止再次回归。
+
 ## 1.35.0 更新
 
 - **打包收敛**：只出 `arm64-v8a` 单包，去掉第二 ABI 的 Dart AOT 与 Gradle 构建、不再按 ABI 拆包；CI 加 Gradle 缓存，Gradle 开启并行与构建缓存，并剔除第三方库残留的 v7a `.so`。README、落地页与 Release 说明不再引导老设备包。
@@ -154,6 +161,8 @@ flutter run -d android   # 连接的 Android 设备
 ```bash
 flutter build apk --release --target-platform android-arm64
 ```
+
+`pubspec.yaml` 的 `+` 后是 Android versionCode，**必须单调递增且 ≥ 2136**：历史拆包产物由 Flutter 自动加了 `1000 × ABI_VERSION` 偏移（arm64-v8a = 2），1.34.0 arm64 已是 2135。CI 会在构建后用 aapt2 校验这一点。
 
 发布流程（在 GitHub Actions 完成）：
 

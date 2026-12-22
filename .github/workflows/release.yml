@@ -74,6 +74,19 @@ jobs:
           name: symbols
           path: build/symbols
 
+      - name: Verify versionCode is monotonic
+        run: |
+          # 历史 --split-per-abi 包的 versionCode = 1000 * ABI_VERSION + buildNumber，
+          # arm64-v8a 的 ABI_VERSION 是 2，所以 1.34.0 达到 2135。1.35.0 去掉
+          # 拆包后只剩裸 buildNumber（136），用户覆盖安装被 Android 判为降级拒绝。
+          # 这里断言新包始终高于历史最高值，防止再次回归。
+          AAPT=$(find "$ANDROID_HOME/build-tools" -name aapt2 -type f | sort | tail -1)
+          test -n "$AAPT"
+          CODE=$("$AAPT" dump badging build/app/outputs/flutter-apk/app-release.apk \
+            | grep -oE "versionCode='[0-9]+'" | grep -oE '[0-9]+')
+          echo "APK versionCode=$CODE (must be > 2135)"
+          test "$CODE" -gt 2135
+
       - name: Rename artifacts and checksums
         run: |
           VERSION=$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d+ -f1)
