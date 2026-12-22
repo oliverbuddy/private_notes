@@ -37,6 +37,10 @@ InputDecoration appFieldDecoration(
     ),
     counterText: counterText,
     suffixIcon: suffixIcon,
+    // 行内按钮比默认 48 略收一档，与输入框 44 高左右的内容区对齐。
+    suffixIconConstraints: suffixIcon == null
+        ? null
+        : const BoxConstraints(minWidth: 44, minHeight: 44),
     contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
     border: idle,
     enabledBorder: idle,
@@ -58,6 +62,7 @@ class AppTextField extends StatelessWidget {
     this.onSubmitted,
     this.onChanged,
     this.inputFormatters,
+    this.suffixIcon,
   });
 
   final TextEditingController controller;
@@ -69,6 +74,9 @@ class AppTextField extends StatelessWidget {
   final ValueChanged<String>? onSubmitted;
   final ValueChanged<String>? onChanged;
   final List<TextInputFormatter>? inputFormatters;
+
+  /// 输入框尾部行内控件（如标签弹层的「添加」按钮）。
+  final Widget? suffixIcon;
 
   @override
   Widget build(BuildContext context) {
@@ -92,6 +100,7 @@ class AppTextField extends StatelessWidget {
         context,
         hintText: hintText,
         counterText: maxLength == null ? null : '',
+        suffixIcon: suffixIcon,
       ),
     );
   }

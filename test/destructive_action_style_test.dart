@@ -5,7 +5,8 @@ import 'package:xiaoji/theme/app_theme.dart';
 import 'package:xiaoji/ui/action_sheet.dart';
 import 'package:xiaoji/ui/note_actions.dart';
 
-/// 删除项只用红色警示，不能和「选中项」共用淡底 + 描边卡的视觉语言。
+/// 删除项保留独立分区：上方分隔线 + 淡红描边卡 + 红描边徽底，
+/// 普通项与选中项不参与这套红色语言。
 void main() {
   Note note() => Note(
         id: 'n1',
@@ -33,7 +34,7 @@ void main() {
             (element.widget as DecoratedBox).decoration as ShapeDecoration,
       );
 
-  testWidgets('删除项只靠红色警示，不使用选中感描边卡', (WidgetTester tester) async {
+  testWidgets('删除项保留淡红描边卡与上方分隔线', (WidgetTester tester) async {
     String? picked;
     await tester.pumpWidget(
       MaterialApp(
@@ -62,20 +63,35 @@ void main() {
     final AppColors colors = AppColors.of(
       tester.element(find.text('删除')),
     );
-    // 文字与图标都只用 danger 红，没有淡红底和红描边卡。
+    // 文字与图标都只用 danger 红。
     final Text label = tester.widget<Text>(find.text('删除'));
     expect(label.style?.color, colors.danger);
     final Icon icon = tester.widget<Icon>(
       find.byIcon(Icons.delete_outline_rounded),
     );
     expect(icon.color, colors.danger);
-    for (final ShapeDecoration decoration in outlined(tester)) {
-      expect(decoration.color, isNot(colors.danger.withValues(alpha: 0.06)));
-    }
-    // 7 个图标徽底 + 1 个描边取消按钮：删除项不再多出一张描边卡。
-    expect(outlined(tester).length, 8);
-    // 与上一项仍是空隙而非分隔线（防误触）。
-    expect(find.byType(Divider), findsNWidgets(5));
+
+    // 删除整行仍是一张淡红描边卡，徽底也是红淡底 + 红描边。
+    final List<ShapeDecoration> shapes = outlined(tester).toList();
+    expect(
+      shapes.where(
+        (ShapeDecoration d) =>
+            d.color == colors.danger.withValues(alpha: 0.06),
+      ),
+      hasLength(1),
+    );
+    expect(
+      shapes.where(
+        (ShapeDecoration d) =>
+            d.color == colors.danger.withValues(alpha: 0.10),
+      ),
+      hasLength(1),
+    );
+    // 7 个图标徽底 + 1 张删除卡 + 1 个描边取消按钮。
+    expect(shapes.length, 9);
+
+    // 7 个动作之间有 6 条分隔线，删除项上方不再被跳过。
+    expect(find.byType(Divider), findsNWidgets(6));
 
     await tester.tap(find.text('删除'));
     await tester.pumpAndSettle();

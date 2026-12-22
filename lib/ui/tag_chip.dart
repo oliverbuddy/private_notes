@@ -83,6 +83,15 @@ class TagCandidateChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final AppColors colors = AppColors.of(context);
     final TagTone tone = TagPalette.toneFor(label, colors);
+    final bool dark = Theme.of(context).brightness == Brightness.dark;
+    // 选中态用标签本色加深一档的淡底 + 更清楚的同色描边：TagTone.background
+    // 是给行内小胶囊用的 7% 淡底，放到 32 高的大胶囊上几乎看不出选中。
+    final Color selectedFill = Color.alphaBlend(
+      tone.foreground.withValues(alpha: dark ? 0.22 : 0.14),
+      colors.page,
+    );
+    final Color selectedBorder =
+        tone.foreground.withValues(alpha: dark ? 0.50 : 0.36);
     return AppPressable(
       onTap: onTap,
       pressedColor: AppPress.overlay(context),
@@ -91,10 +100,10 @@ class TagCandidateChip extends StatelessWidget {
       child: Container(
         height: 32,
         decoration: ShapeDecoration(
-          color: selected ? tone.background : colors.surface2,
+          color: selected ? selectedFill : colors.surface2,
           shape: AppShape.outlined(
             AppRadius.block,
-            selected ? tone.border : colors.hairline,
+            selected ? selectedBorder : colors.hairline,
           ),
         ),
         child: Padding(

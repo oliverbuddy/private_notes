@@ -148,18 +148,11 @@ void main() {
     ]) {
       expect(find.text(label), findsOneWidget);
     }
-    // 7 个图标徽底 + 1 个描边取消按钮：删除项不再有淡红描边卡，
-    // 只靠红色文字/图标警示（见 destructive_action_style_test）。
-    expect(outlined(tester).length, 8);
-    // 删除与上一项之间是空隙而非分隔线：7 项里只剩 5 条分隔线。
-    expect(find.byType(Divider), findsNWidgets(5));
-    expect(
-      find.byWidgetPredicate(
-        (Widget widget) =>
-            widget is SizedBox && widget.height == AppSpace.sm,
-      ),
-      findsWidgets,
-    );
+    // 7 个图标徽底 + 1 张删除淡红描边卡 + 1 个描边取消按钮
+    // （见 destructive_action_style_test）。
+    expect(outlined(tester).length, 9);
+    // 7 项之间 6 条分隔线：删除项上方同样有分隔线，整行再收成描边卡。
+    expect(find.byType(Divider), findsNWidgets(6));
 
     await tester.tap(find.text('复制文本'));
     await tester.pumpAndSettle();

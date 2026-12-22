@@ -84,11 +84,12 @@ void main() {
     await tester.tap(find.text('打开'));
     await tester.pumpAndSettle();
 
-    // 两栏对称的小标题 + 未选数量。
-    expect(find.text('已选标签'), findsOneWidget);
+    // 标题只留一处「已选 N」，不再和分组标题重复；未选数量在右对齐。
+    expect(find.text('标签'), findsOneWidget);
+    expect(find.text('已选标签'), findsNothing);
+    expect(find.text('已选 1'), findsOneWidget);
     expect(find.text('全部标签'), findsOneWidget);
     expect(find.text('2'), findsOneWidget);
-    expect(find.text('已选 1'), findsOneWidget);
 
     // 胶囊与添加按钮都是「连续圆角 + 0.5 描边」，不再是 4dp 直角小方块。
     final Iterable<ShapeDecoration> outlined =
@@ -107,7 +108,7 @@ void main() {
           (Element element) => (element.widget as DecoratedBox).decoration
               as ShapeDecoration,
         );
-    expect(outlined.length, greaterThanOrEqualTo(4));
+    expect(outlined.length, greaterThanOrEqualTo(3));
 
     // 全站统一按压反馈：胶囊不再用 InkWell，走 AppPressable 蒙层。
     expect(find.byType(AppPressable), findsWidgets);

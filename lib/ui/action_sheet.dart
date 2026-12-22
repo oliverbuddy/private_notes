@@ -69,16 +69,12 @@ Future<T?> showXiaojiActionSheet<T>({
                     children: <Widget>[
                       for (var i = 0; i < actions.length; i++) ...<Widget>[
                         if (i > 0)
-                          // 危险项单独成组：与上一项留一段空隙而不是画分隔线，
-                          // 拇指滑到最后一项时不容易误触删除。
-                          actions[i].destructive
-                              ? const SizedBox(height: AppSpace.sm)
-                              : Divider(
-                                  height: 0.5,
-                                  thickness: 0.5,
-                                  indent: AppSpace.lg,
-                                  color: colors.divider,
-                                ),
+                          Divider(
+                            height: 0.5,
+                            thickness: 0.5,
+                            indent: AppSpace.lg,
+                            color: colors.divider,
+                          ),
                         _ActionRow<T>(action: actions[i]),
                       ],
                     ],
@@ -129,15 +125,17 @@ class _ActionRow<T> extends StatelessWidget {
     final Color foreground = action.destructive
         ? colors.danger
         : (action.selected ? colors.accent : colors.text);
-    // 图标统一坐在 30dp 连续圆角徽底上：普通项中性淡底、选中项主色淡底。
-    // 危险项也用同一套中性徽底 —— 曾经给它加红淡底 + 红描边，和选中项的
-    // 「主色淡底 + 描边」是同一套视觉语言，看起来像被选中了。危险只靠
-    // 红色文字和图标表达，徽底与描边不参与。
-    final Color badgeColor =
-        action.selected ? colors.accentBg : colors.surface2;
-    final Color badgeBorder = action.selected
-        ? colors.accent.withValues(alpha: 0.35)
-        : colors.hairline;
+    // 图标统一坐在 30dp 连续圆角徽底上：普通项中性淡底、选中项主色淡底、
+    // 危险项红淡底。危险项另有整行淡红描边卡（见下方）与上方分隔线，
+    // 和选中项（只有徽底 + 右侧对勾）区分开。
+    final Color badgeColor = action.destructive
+        ? colors.danger.withValues(alpha: 0.10)
+        : (action.selected ? colors.accentBg : colors.surface2);
+    final Color badgeBorder = action.destructive
+        ? colors.danger.withValues(alpha: 0.35)
+        : (action.selected
+            ? colors.accent.withValues(alpha: 0.35)
+            : colors.hairline);
     final Widget row = SizedBox(
       height: AppSize.actionRow,
       child: Padding(
@@ -180,12 +178,22 @@ class _ActionRow<T> extends StatelessWidget {
         ),
       ),
     );
-    // 所有行（含删除）都是同一副骨架，差异只在前景色；与上一项的空隙
-    // 由列表里的 SizedBox 提供，仍然能防止滑到最后一项时误触删除。
     return AppPressable(
       onTap: () => Navigator.of(context).pop(action.value),
       pressedScale: 1,
-      child: row,
+      child: action.destructive
+          // 删除整行收成一张淡红描边卡，和上面的普通动作明确分区。
+          ? Padding(
+              padding: const EdgeInsets.symmetric(horizontal: AppSpace.sm),
+              child: DecoratedBox(
+                decoration: ShapeDecoration(
+                  color: colors.danger.withValues(alpha: 0.06),
+                  shape: AppShape.outlined(AppRadius.pin, badgeBorder),
+                ),
+                child: row,
+              ),
+            )
+          : row,
     );
   }
 }

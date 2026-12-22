@@ -16,8 +16,10 @@ import '../ui/tag_chip.dart';
 /// 全部混排，标签一多就得滚动着找已选项 —— 这里按主流做法分区：
 /// 已选在前、未选在后，互不打扰。
 ///
-/// 视觉上两栏各自带一个 12 号分组标题、中间一条 0.5 发丝线，
-/// 胶囊与按钮都用连续圆角 + 细描边，和设置页的分组卡片同一套语言。
+/// 布局从「标题 + 独立加号按钮 + 双栏标题 + 底部按钮」收成一条清晰的
+/// 纵向节奏：标题 → 输入框（加号收进框内）→ 已选 N → 发丝线 →
+/// 全部标签 → 底部按钮。胶囊与按钮都用连续圆角 + 细描边，和设置页的
+/// 分组卡片同一套语言。
 Future<String?> showTagEditorSheet({
   required BuildContext context,
   required String initialText,
@@ -100,6 +102,7 @@ class _TagEditorSheetState extends State<_TagEditorSheet> {
     final List<String> available = widget.candidates
         .where((String tag) => !_selected.contains(tag))
         .toList(growable: false);
+    final bool hasCandidates = selected.isNotEmpty || available.isNotEmpty;
 
     return Padding(
       // 键盘是系统层，压得住 bottom sheet；让出 viewInsets 后输入框
@@ -120,77 +123,55 @@ class _TagEditorSheetState extends State<_TagEditorSheet> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
-              Row(
-                children: <Widget>[
-                  Expanded(
-                    child: Text(
-                      '标签',
-                      style:
-                          AppText.sheetTitle.copyWith(color: colors.text),
-                    ),
-                  ),
-                  // 标题右侧显示已选数量：点选后不用去数胶囊也能确认。
-                  if (selected.isNotEmpty)
-                    Text(
-                      '已选 ${selected.length}',
-                      style: TextStyle(
-                        fontSize: AppFontSize.meta,
-                        color: colors.tertiary,
-                      ),
-                    ),
-                ],
+              Text(
+                '标签',
+                style: AppText.sheetTitle.copyWith(color: colors.text),
               ),
               const SizedBox(height: AppSpace.md),
-              Row(
-                children: <Widget>[
-                  Expanded(
-                    child: AppTextField(
-                      controller: _input,
-                      autofocus: true,
-                      maxLength: 20,
-                      textInputAction: TextInputAction.done,
-                      onSubmitted: (_) => _addFromInput(),
-                      hintText: '输入新标签，回车添加',
-                    ),
-                  ),
-                  const SizedBox(width: AppSpace.sm),
-                  // 回车与「添加」等价；输入为空时置灰，避免误点。
-                  // 用 44 方形图标按钮和输入框等高，比默认 48 高的
-                  // TextButton 更贴合这一行；曲线与按压都走全站统一入口。
-                  ValueListenableBuilder<TextEditingValue>(
-                    valueListenable: _input,
-                    builder: (BuildContext context, TextEditingValue value, _) {
-                      final bool enabled = value.text.trim().isNotEmpty;
-                      return Tooltip(
+              // 输入与「添加」收进同一个框：不再让一个 44 方形蓝按钮
+              // 和输入框并排抢视觉，也避免两者高度差半像素。
+              AppTextField(
+                controller: _input,
+                autofocus: true,
+                maxLength: 20,
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) => _addFromInput(),
+                hintText: '输入新标签，回车添加',
+                suffixIcon: ValueListenableBuilder<TextEditingValue>(
+                  valueListenable: _input,
+                  builder: (BuildContext context, TextEditingValue value, _) {
+                    final bool enabled = value.text.trim().isNotEmpty;
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 7),
+                      child: Tooltip(
                         message: '添加标签',
                         child: AppPressable(
                           onTap: enabled ? _addFromInput : null,
-                          pressedScale: 0.98,
-                          pressedOpacity: 0.9,
+                          pressedScale: 0.92,
+                          pressedOpacity: 0.85,
                           child: Container(
-                            width: 44,
-                            height: 44,
+                            width: 34,
+                            height: 34,
                             decoration: ShapeDecoration(
-                              color: enabled ? colors.accent : colors.surface2,
-                              shape: AppShape.outlined(
-                                AppRadius.field,
-                                enabled ? colors.accent : colors.hairline,
-                              ),
+                              color: enabled
+                                  ? colors.accent
+                                  : Colors.transparent,
+                              shape: AppShape.continuous(AppRadius.block),
                             ),
                             child: Icon(
                               Icons.add_rounded,
-                              size: AppIcon.action,
+                              size: AppIcon.compact,
                               color: enabled ? colors.page : colors.tertiary,
                             ),
                           ),
                         ),
-                      );
-                    },
-                  ),
-                ],
+                      ),
+                    );
+                  },
+                ),
               ),
-              if (selected.isNotEmpty || available.isNotEmpty) ...<Widget>[
-                const SizedBox(height: AppSpace.xl),
+              if (hasCandidates) ...<Widget>[
+                const SizedBox(height: AppSpace.lg),
                 // 内容区限高滚动：小屏 + 键盘弹出时不会把弹层撑出屏幕，
                 // 底部按钮始终可见（不再用候选区内部的嵌套滚动）。
                 Flexible(
@@ -200,7 +181,10 @@ class _TagEditorSheetState extends State<_TagEditorSheet> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: <Widget>[
                         if (selected.isNotEmpty) ...<Widget>[
-                          _SectionLabel(label: '已选标签', colors: colors),
+                          _SectionLabel(
+                            label: '已选 ${selected.length}',
+                            colors: colors,
+                          ),
                           const SizedBox(height: AppSpace.sm),
                           Wrap(
                             spacing: AppSpace.sm,
@@ -227,7 +211,7 @@ class _TagEditorSheetState extends State<_TagEditorSheet> {
                           ],
                           _SectionLabel(
                             label: '全部标签',
-                            count: available.length,
+                            trailing: '${available.length}',
                             colors: colors,
                           ),
                           const SizedBox(height: AppSpace.sm),
@@ -247,6 +231,12 @@ class _TagEditorSheetState extends State<_TagEditorSheet> {
                       ],
                     ),
                   ),
+                ),
+              ] else ...<Widget>[
+                const SizedBox(height: AppSpace.lg),
+                Text(
+                  '还没有标签，输入后回车即可添加',
+                  style: AppText.caption.copyWith(color: colors.tertiary),
                 ),
               ],
               const SizedBox(height: AppSpace.xl),
@@ -280,17 +270,17 @@ class _TagEditorSheetState extends State<_TagEditorSheet> {
   }
 }
 
-/// 分组小标题：12 号三级文字 + 0.2 字距，右侧可带数量，
+/// 分组小标题：12 号中等字重 + 0.2 字距，右侧可带数量，
 /// 与设置页分组标题同一节奏，让「已选 / 全部」两栏看起来是两块内容。
 class _SectionLabel extends StatelessWidget {
   const _SectionLabel({
     required this.label,
     required this.colors,
-    this.count,
+    this.trailing,
   });
 
   final String label;
-  final int? count;
+  final String? trailing;
   final AppColors colors;
 
   @override
@@ -301,14 +291,15 @@ class _SectionLabel extends StatelessWidget {
           child: Text(
             label,
             style: AppText.caption.copyWith(
-              color: colors.tertiary,
+              color: colors.secondary,
+              fontWeight: AppWeight.medium,
               letterSpacing: 0.2,
             ),
           ),
         ),
-        if (count != null)
+        if (trailing != null)
           Text(
-            '$count',
+            trailing!,
             style: AppText.caption.copyWith(color: colors.tertiary),
           ),
       ],

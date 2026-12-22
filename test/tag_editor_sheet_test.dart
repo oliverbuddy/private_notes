@@ -71,6 +71,46 @@ void main() {
     expect(result, contains('想法'));
   });
 
+  testWidgets('空标签时给引导文案，添加按钮收进输入框尾部', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: Builder(
+          builder: (BuildContext context) => Scaffold(
+            body: Center(
+              child: ElevatedButton(
+                onPressed: () => showTagEditorSheet(
+                  context: context,
+                  initialText: '',
+                  candidates: const <String>[],
+                ),
+                child: const Text('打开'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('打开'));
+    await tester.pumpAndSettle();
+
+    // 没有任何候选时不再是一片空白，给出下一步提示。
+    expect(find.text('还没有标签，输入后回车即可添加'), findsOneWidget);
+    expect(find.text('全部标签'), findsNothing);
+
+    // 添加按钮挂在输入框的 suffixIcon 上，不再和输入框并排占一行。
+    final TextField field = tester.widget<TextField>(find.byType(TextField));
+    expect(field.decoration?.suffixIcon, isNotNull);
+    expect(find.byTooltip('添加标签'), findsOneWidget);
+    // 空输入时点加号不产生标签。
+    await tester.tap(find.byTooltip('添加标签'));
+    await tester.pump();
+    expect(find.textContaining('已选'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('小屏 + 键盘弹出 + 标签很多时弹层不溢出', (WidgetTester tester) async {
     // 360×640 的小屏，模拟 300dp 高的键盘：内容区必须能滚动，
     // 底部按钮不能被挤出屏幕，也不能出现 RenderFlex overflow。
