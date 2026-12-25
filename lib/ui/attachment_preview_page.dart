@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:pdfrx/pdfrx.dart';
 
 import '../theme/app_theme.dart';
+import '../ui/pressable.dart';
 import '../util/attachment_viewer.dart';
 
 /// 应用内附件预览页：PDF（pdfrx）+ 纯文本（txt/csv/json/xml/html/log）。
@@ -302,9 +303,32 @@ class _PreviewError extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 16),
-            OutlinedButton(
-              onPressed: onOpenExternally,
-              child: const Text('用其他应用打开'),
+            AppPressable(
+              onTap: onOpenExternally,
+              pressedScale: 0.98,
+              pressedOpacity: 0.8,
+              child: Container(
+                height: AppSize.button,
+                alignment: Alignment.center,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpace.xl,
+                ),
+                decoration: ShapeDecoration(
+                  color: colors.surface2,
+                  shape: AppShape.outlined(
+                    AppRadius.button,
+                    colors.chipBorder,
+                  ),
+                ),
+                child: Text(
+                  '用其他应用打开',
+                  style: TextStyle(
+                    fontSize: AppFontSize.labelLg,
+                    fontWeight: AppWeight.medium,
+                    color: colors.accent,
+                  ),
+                ),
+              ),
             ),
           ],
         ),

@@ -192,12 +192,23 @@ class _TrashPageState extends State<TrashPage> {
             ),
             const Spacer(),
             if (_entries.isNotEmpty)
-              TextButton(
-                onPressed: _clearAll,
-                child: Text(
-                  '清空',
-                  style: TextStyle(
-                      fontSize: AppFontSize.labelLg, color: colors.danger),
+              AppPressable(
+                onTap: _clearAll,
+                pressedScale: 0.96,
+                pressedOpacity: 0.7,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 6,
+                  ),
+                  child: Text(
+                    '清空',
+                    style: TextStyle(
+                      fontSize: AppFontSize.labelLg,
+                      fontWeight: AppWeight.medium,
+                      color: colors.danger,
+                    ),
+                  ),
                 ),
               ),
           ],
@@ -289,12 +300,23 @@ class _TrashTile extends StatelessWidget {
                 ],
               ),
             ),
-            TextButton(
-              onPressed: onRestore,
-              child: Text(
-                '恢复',
-                style: TextStyle(
-                    fontSize: AppFontSize.value, color: colors.accent),
+            AppPressable(
+              onTap: onRestore,
+              pressedScale: 0.96,
+              pressedOpacity: 0.7,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 8,
+                  vertical: 10,
+                ),
+                child: Text(
+                  '恢复',
+                  style: TextStyle(
+                    fontSize: AppFontSize.value,
+                    fontWeight: AppWeight.medium,
+                    color: colors.accent,
+                  ),
+                ),
               ),
             ),
           ],

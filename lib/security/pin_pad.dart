@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show HapticFeedback;
 
 import '../theme/app_theme.dart';
+import '../ui/pressable.dart';
 
 /// PIN 点阵 + 应用内数字键盘。
 ///
@@ -78,13 +79,16 @@ class PinEntry extends StatelessWidget {
             width: 10,
             height: 10,
             margin: const EdgeInsets.symmetric(horizontal: 6),
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: i < value.length ? colors.accent : Colors.transparent,
-              border: Border.all(
-                color: i < value.length ? colors.accent : colors.dividerStrong,
-                width: 1,
+            decoration: ShapeDecoration(
+              shape: CircleBorder(
+                side: BorderSide(
+                  color: i < value.length
+                      ? colors.accent
+                      : colors.dividerStrong,
+                  width: 1,
+                ),
               ),
+              color: i < value.length ? colors.accent : Colors.transparent,
             ),
           ),
       ],
@@ -104,23 +108,13 @@ class PinEntry extends StatelessWidget {
               const Expanded(child: SizedBox(height: 60)),
               Expanded(child: _buildKey(colors, '0', _append)),
               Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.all(5),
-                  child: Material(
-                    color: colors.surface2,
-                    borderRadius: BorderRadius.circular(AppRadius.pin),
-                    clipBehavior: Clip.antiAlias,
-                    child: InkWell(
-                      onTap: _backspace,
-                      child: SizedBox(
-                        height: 50,
-                        child: Icon(
-                          Icons.backspace_outlined,
-                          size: AppIcon.compact,
-                          color: colors.secondary,
-                        ),
-                      ),
-                    ),
+                child: _buildKeyShell(
+                  colors,
+                  onTap: _backspace,
+                  child: Icon(
+                    Icons.backspace_outlined,
+                    size: AppIcon.compact,
+                    color: colors.secondary,
                   ),
                 ),
               ),
@@ -145,28 +139,41 @@ class PinEntry extends StatelessWidget {
     String label,
     void Function(String) onTap,
   ) {
+    return _buildKeyShell(
+      colors,
+      onTap: () => onTap(label),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: AppFontSize.title,
+          height: 1,
+          fontWeight: AppWeight.medium,
+          color: colors.text,
+        ),
+      ),
+    );
+  }
+
+  /// 键帽外壳：连续圆角 + 全站统一的按压缩放，不再用 Material 水波纹。
+  Widget _buildKeyShell(
+    AppColors colors, {
+    required VoidCallback onTap,
+    required Widget child,
+  }) {
     return Padding(
       padding: const EdgeInsets.all(5),
-      child: Material(
-        color: colors.surface2,
-        borderRadius: BorderRadius.circular(AppRadius.pin),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: () => onTap(label),
-          child: SizedBox(
-            height: 50,
-            child: Center(
-              child: Text(
-                label,
-                style: TextStyle(
-                  fontSize: AppFontSize.title,
-                  height: 1,
-                  fontWeight: AppWeight.medium,
-                  color: colors.text,
-                ),
-              ),
-            ),
+      child: AppPressable(
+        onTap: onTap,
+        pressedScale: 0.96,
+        pressedOpacity: 0.7,
+        child: Container(
+          height: 50,
+          alignment: Alignment.center,
+          decoration: ShapeDecoration(
+            color: colors.surface2,
+            shape: AppShape.continuous(AppRadius.pin),
           ),
+          child: child,
         ),
       ),
     );

@@ -24,6 +24,7 @@ import '../../ui/local_image.dart';
 import '../../ui/app_icon_button.dart';
 import '../../ui/attachment_preview_page.dart';
 import '../../ui/content_frame.dart';
+import '../../ui/pressable.dart';
 import '../../ui/quote_block.dart';
 import '../../ui/show_sheet.dart';
 import '../../ui/snack.dart';
@@ -1790,10 +1791,13 @@ class _NewEditorPageState extends State<NewEditorPage>
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: <Widget>[
                       for (var i = 0; i < entries.length; i++)
-                        InkWell(
+                        AppPressable(
                           key: ValueKey<String>('outline-item-$i'),
                           onTap: () =>
                               Navigator.of(sheetContext).pop(entries[i].nodeId),
+                          pressedColor: AppPress.overlay(sheetContext),
+                          pressedScale: 1,
+                          pressedOpacity: 1,
                           child: Padding(
                             // 层级用缩进表达，不额外画连线：小记的标题最多三级，
                             // 缩进已经足够，加线条会让弹层变重。
@@ -4475,9 +4479,9 @@ class _LabImageComponentBuilder implements ComponentBuilder {
         final colors = AppColors.of(context);
         return Container(
           height: 120,
-          decoration: BoxDecoration(
+          decoration: ShapeDecoration(
             color: colors.surface2,
-            borderRadius: BorderRadius.circular(AppRadius.block),
+            shape: AppShape.continuous(AppRadius.block),
           ),
           alignment: Alignment.center,
           child: Text(
@@ -4684,22 +4688,26 @@ class _CodeCopyButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      // 22 的图标 + 四周留白：手机上单指仍能点中，又不至于压住代码。
-      width: 26,
-      height: 22,
-      child: InkResponse(
+    return Tooltip(
+      message: '复制代码',
+      child: AppPressable(
         onTap: () async {
           await Clipboard.setData(ClipboardData(text: code));
           if (context.mounted) {
             showSnack(context, message: '已复制代码');
           }
         },
-        radius: 16,
-        child: Icon(
-          Icons.content_copy_rounded,
-          size: 14,
-          color: AppColors.of(context).tertiary,
+        pressedScale: 0.9,
+        pressedOpacity: 0.6,
+        // 22 的图标 + 四周留白：手机上单指仍能点中，又不至于压住代码。
+        child: SizedBox(
+          width: 26,
+          height: 22,
+          child: Icon(
+            Icons.content_copy_rounded,
+            size: 14,
+            color: AppColors.of(context).tertiary,
+          ),
         ),
       ),
     );
@@ -5312,8 +5320,11 @@ class _VersionHistorySheet extends StatelessWidget {
                 ),
                 itemBuilder: (BuildContext context, int index) {
                   final NoteVersion version = versions[index];
-                  return InkWell(
+                  return AppPressable(
                     onTap: () => Navigator.of(context).pop(version),
+                    pressedColor: AppPress.overlay(context),
+                    pressedScale: 1,
+                    pressedOpacity: 1,
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
                         horizontal: AppSpace.lg,

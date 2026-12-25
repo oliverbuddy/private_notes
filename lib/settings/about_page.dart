@@ -153,12 +153,11 @@ class _AboutPageState extends State<AboutPage> {
         const SizedBox(height: 14),
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-          decoration: BoxDecoration(
+          decoration: ShapeDecoration(
             // surface2 在浅色下几乎与页面同色，补一圈描边（与搜索框、
             // 筛选 chip 同一套「浅底 + 细边」语言），深色下同样成立。
             color: colors.surface2,
-            borderRadius: BorderRadius.circular(AppRadius.pill),
-            border: Border.all(color: colors.chipBorder, width: 0.5),
+            shape: AppShape.outlined(AppRadius.pill, colors.chipBorder),
           ),
           child: Text(
             _appInfo == null ? '版本 —' : '版本 ${_appInfo!.displayVersion}',

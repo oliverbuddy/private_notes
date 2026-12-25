@@ -3,6 +3,7 @@ import 'package:follow_the_leader/follow_the_leader.dart';
 import 'package:super_editor/super_editor.dart';
 
 import '../../theme/app_theme.dart';
+import '../../ui/pressable.dart';
 
 /// 小记的 Android 选择工具条（中文）。
 ///
@@ -160,14 +161,16 @@ class SelectionCapsule extends StatelessWidget {
     final Color foreground = light ? Colors.white : Colors.black87;
     return Material(
       color: background,
-      borderRadius: BorderRadius.circular(AppRadius.card),
+      shape: AppShape.continuous(AppRadius.card),
       clipBehavior: Clip.antiAlias,
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
           for (final SelectionCapsuleAction action in actions)
-            InkWell(
+            AppPressable(
               onTap: action.onTap,
+              pressedScale: 0.98,
+              pressedOpacity: 0.65,
               child: Padding(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 16,

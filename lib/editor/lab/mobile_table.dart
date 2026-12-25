@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:super_editor/super_editor.dart';
 
 import '../../theme/app_theme.dart';
+import '../../ui/app_field.dart';
+import '../../ui/pressable.dart';
 import '../../ui/show_sheet.dart';
 import '../../ui/table_columns.dart';
 import 'selection_toolbar.dart';
@@ -556,9 +558,24 @@ class _TableCellSheetState extends State<_TableCellSheet> {
                     style: AppText.sheetTitle.copyWith(color: colors.text),
                   ),
                 ),
-                TextButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  child: const Text('取消'),
+                AppPressable(
+                  onTap: () => Navigator.of(context).pop(),
+                  pressedScale: 0.96,
+                  pressedOpacity: 0.7,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 6,
+                    ),
+                    child: Text(
+                      '取消',
+                      style: TextStyle(
+                        fontSize: AppFontSize.body,
+                        fontWeight: AppWeight.medium,
+                        color: colors.secondary,
+                      ),
+                    ),
+                  ),
                 ),
               ],
             ),
@@ -573,28 +590,16 @@ class _TableCellSheetState extends State<_TableCellSheet> {
                 height: 1.5,
                 color: colors.text,
               ),
-              decoration: InputDecoration(
-                hintText: '单元格内容',
-                filled: true,
-                fillColor: colors.surface2,
-                isDense: true,
-                contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(AppRadius.button),
-                  borderSide: BorderSide.none,
-                ),
-              ),
+              decoration: appFieldDecoration(context, hintText: '单元格内容'),
             ),
             const SizedBox(height: 16),
             // 保存放在结构操作之前：键盘弹起来时，首屏可见的必须是
             // 「改完字 → 保存」这条主路径，插入/删除行列可以往下滚。
-            SizedBox(
-              height: AppSize.button,
-              child: FilledButton(
-                onPressed: () => _close(_TableCellAction.save),
-                child: const Text('保存'),
-              ),
+            AppSheetButton(
+              label: '保存',
+              background: colors.accent,
+              foreground: colors.page,
+              onTap: () => _close(_TableCellAction.save),
             ),
             const SizedBox(height: 20),
             Align(
@@ -649,11 +654,26 @@ class _TableCellSheetState extends State<_TableCellSheet> {
               ],
             ),
             const SizedBox(height: 8),
-            TextButton(
-              onPressed: () => _close(_TableCellAction.deleteTable),
-              child: Text(
-                '删除表格',
-                style: TextStyle(color: colors.danger),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: AppPressable(
+                onTap: () => _close(_TableCellAction.deleteTable),
+                pressedScale: 0.97,
+                pressedOpacity: 0.7,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 4,
+                    vertical: 8,
+                  ),
+                  child: Text(
+                    '删除表格',
+                    style: TextStyle(
+                      fontSize: AppFontSize.label,
+                      fontWeight: AppWeight.medium,
+                      color: colors.danger,
+                    ),
+                  ),
+                ),
               ),
             ),
           ],
@@ -666,16 +686,40 @@ class _TableCellSheetState extends State<_TableCellSheet> {
   /// 位置固定，用户下次找得到。
   Widget _op(IconData icon, String label, VoidCallback? onTap) {
     final AppColors colors = AppColors.of(context);
-    return OutlinedButton.icon(
-      onPressed: onTap,
-      icon: Icon(icon, size: 16),
-      label: Text(label, style: const TextStyle(fontSize: 12)),
-      style: OutlinedButton.styleFrom(
-        minimumSize: const Size(0, 36),
+    final bool enabled = onTap != null;
+    return AppPressable(
+      onTap: onTap,
+      enabled: enabled,
+      pressedScale: 0.97,
+      pressedOpacity: 0.7,
+      child: Container(
+        height: 36,
         padding: const EdgeInsets.symmetric(horizontal: 10),
-        visualDensity: VisualDensity.compact,
-        foregroundColor: colors.text,
-        side: BorderSide(color: colors.divider, width: 0.5),
+        decoration: ShapeDecoration(
+          color: colors.surface2,
+          shape: AppShape.outlined(
+            AppRadius.block,
+            enabled ? colors.divider : colors.hairline,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Icon(
+              icon,
+              size: AppIcon.inline,
+              color: enabled ? colors.text : colors.tertiary,
+            ),
+            const SizedBox(width: 6),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: AppFontSize.caption,
+                color: enabled ? colors.text : colors.tertiary,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

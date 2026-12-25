@@ -1,7 +1,7 @@
 name: xiaoji
 description: 本地优先的 Markdown 小记应用
 publish_to: 'none'
-version: 1.36.2+2139
+version: 1.37.0+2140
 
 environment:
   sdk: '>=3.3.0 <4.0.0'

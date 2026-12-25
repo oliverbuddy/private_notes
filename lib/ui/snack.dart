@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
+import 'pressable.dart';
 
 Timer? _hideTimer;
 
@@ -92,14 +93,15 @@ void showSnack(
             Flexible(child: Text(message)),
             if (action != null) ...<Widget>[
               const SizedBox(width: 16),
-              InkWell(
-                borderRadius: BorderRadius.circular(AppRadius.snackAction),
+              AppPressable(
                 // 与框架的 SnackBarAction 一致：先收起提示，再执行回调。
                 onTap: () {
                   _hideTimer?.cancel();
                   messenger.hideCurrentSnackBar();
                   action.onPressed();
                 },
+                pressedScale: 0.96,
+                pressedOpacity: 0.6,
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 2,

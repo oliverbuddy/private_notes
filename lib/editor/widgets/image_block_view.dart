@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../theme/app_theme.dart';
+import '../../ui/app_icon_button.dart';
 import '../../ui/show_sheet.dart';
 import '../block.dart';
 
@@ -670,14 +671,13 @@ class _ImageViewerPageState extends State<ImageViewerPage>
                                     const EdgeInsets.fromLTRB(4, 4, 16, 0),
                                 child: Row(
                                   children: <Widget>[
-                                    IconButton(
-                                      onPressed: () =>
+                                    AppIconButton(
+                                      icon: Icons.close_rounded,
+                                      onTap: () =>
                                           Navigator.of(context).maybePop(),
-                                      icon: const Icon(
-                                        Icons.close_rounded,
-                                        color: Colors.white,
-                                        size: AppIcon.action,
-                                      ),
+                                      color: Colors.white,
+                                      hitSize: 44,
+                                      tooltip: '关闭',
                                     ),
                                     const SizedBox(width: 4),
                                     Expanded(

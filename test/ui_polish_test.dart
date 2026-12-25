@@ -4,9 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:xiaoji/data/note_repository.dart';
 import 'package:xiaoji/data/note_store.dart';
+import 'package:xiaoji/editor/lab/selection_toolbar.dart';
+import 'package:xiaoji/editor/markdown_toolbar.dart';
 import 'package:xiaoji/editor/tag_editor_sheet.dart';
 import 'package:xiaoji/home/home_page.dart';
 import 'package:xiaoji/models/note.dart';
+import 'package:xiaoji/security/pin_pad.dart';
 import 'package:xiaoji/settings/backup_sheets.dart';
 import 'package:xiaoji/settings/tags_page.dart';
 import 'package:xiaoji/theme/app_theme.dart';
@@ -325,6 +328,44 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('合并到'), findsOneWidget);
     expect(find.byType(InkWell), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('编辑器工具条、选区胶囊与锁屏键盘统一走 AppPressable', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: Scaffold(
+          body: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              MarkdownToolbar(
+                onCommand: (_) {},
+                onAttachAction: (_) {},
+                onHideKeyboard: () {},
+                panel: MarkdownToolbarPanel.none,
+                onPanelToggle: (_) {},
+                onEditTags: () {},
+              ),
+              SelectionCapsule(
+                actions: <SelectionCapsuleAction>[
+                  SelectionCapsuleAction('复制', () {}),
+                ],
+              ),
+              PinEntry(value: '', onChanged: (_) {}),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    // 不再混入 Material 水波纹：全站交互统一走 AppPressable。
+    expect(find.byType(InkWell), findsNothing);
+    expect(find.byType(InkResponse), findsNothing);
+    expect(find.byType(AppPressable), findsWidgets);
     expect(tester.takeException(), isNull);
   });
 }

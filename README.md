@@ -118,6 +118,13 @@ pinned: true
 - **原生通道**：`xiaoji/native`（Android Kotlin）：流式 zip 打包/解压、AES-256-GCM、PBKDF2、Keystore、系统身份验证、截屏保护与 SAF 目录写入。
 - **设计 token**：圆角走 `AppRadius`（block 8 / card 16 / button 20 / chip 4 / thumb 8 / search 18 / fab 20 / pill 999），大面容器统一 `AppShape` 连续圆角，0.5dp 细描边用 `AppColors.hairline`；字号统一 `AppFontSize`，不散落魔法值。
 
+## 1.37.0 更新
+
+- **全站按压反馈收口**：编辑器工具条 / Aa 面板 / ＋ 面板、选区胶囊、附件卡片、锁屏数字键盘、提示条「撤销」、回收站「恢复 / 清空」、目录弹层、历史版本列表、表格单元格编辑弹层、附件预览按钮、图片查看器关闭按钮全部改走 `AppPressable` / `AppIconButton` / `AppSheetButton`，清除残留的 `InkWell` / `InkResponse` / `TextButton` / `OutlinedButton` / 原生 `IconButton` 水波纹。
+- **连续圆角与描边统一**：编辑器动作卡、选区胶囊、附件卡、锁屏按键与圆点、版本胶囊、首页空态插画均改为 `AppShape` 连续圆角；表格单元格弹层的输入框、保存按钮与结构操作 chip 与弹层体系对齐。
+- **交互细节**：首页顶栏标签 / 搜索 / 设置与图片查看器关闭补齐 Tooltip；代码块复制按钮补 Tooltip 与按压缩放。
+- **验证**：`flutter analyze` 零问题；全量 803 项测试通过（新增工具条 / 选区胶囊 / 锁屏键盘统一 `AppPressable` 断言）；Android 14 模拟器实测详情页、编辑工具条与 Aa 面板正常。
+
 ## 1.36.2 更新
 
 - **删除项去掉整行圆角红底**：动作菜单的删除项不再套淡红描边卡，只保留上方分隔线、红色图标徽底与红色文字/图标。

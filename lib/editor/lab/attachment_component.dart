@@ -6,6 +6,7 @@ import 'package:super_editor/super_editor.dart';
 
 import '../../data/note_repository.dart';
 import '../../theme/app_theme.dart';
+import '../../ui/pressable.dart';
 import '../../ui/show_sheet.dart';
 import 'attachment_editing.dart';
 
@@ -137,11 +138,14 @@ class _AttachmentCardComponentState extends State<_AttachmentCardComponent> {
       padding: const EdgeInsets.only(top: 4, bottom: 4),
       child: Material(
         color: colors.surface2,
-        borderRadius: BorderRadius.circular(AppRadius.block),
+        shape: AppShape.outlined(AppRadius.block, colors.hairline),
         clipBehavior: Clip.antiAlias,
-        child: InkWell(
+        child: AppPressable(
           onTap: widget.onTap,
           onLongPress: widget.onLongPress,
+          pressedColor: AppPress.overlay(context),
+          pressedScale: 1,
+          pressedOpacity: 1,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
             child: Row(

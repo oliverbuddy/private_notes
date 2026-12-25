@@ -534,8 +534,13 @@ void main() {
     );
     await _pumpFrames(tester, frames: 6);
 
+    // 只取顶栏那一层淡入淡出：关闭按钮内部也有 AppPressable 的 AnimatedOpacity。
+    final Finder topBarFade = find.ancestor(
+      of: find.byTooltip('关闭'),
+      matching: find.byType(AnimatedOpacity),
+    );
     expect(
-      tester.widget<AnimatedOpacity>(find.byType(AnimatedOpacity)).opacity,
+      tester.widget<AnimatedOpacity>(topBarFade).opacity,
       1,
     );
 
@@ -543,7 +548,7 @@ void main() {
     // 单击要等双击计时窗口结束才成立。
     await tester.pump(const Duration(milliseconds: 400));
     expect(
-      tester.widget<AnimatedOpacity>(find.byType(AnimatedOpacity)).opacity,
+      tester.widget<AnimatedOpacity>(topBarFade).opacity,
       0,
     );
   });

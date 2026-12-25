@@ -884,16 +884,19 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               if (activeTag == null)
                 _IconAction(
                   icon: Icons.sell_outlined,
+                  tooltip: '按标签筛选',
                   onTap: _showTagFilterSheet,
                 )
               else
                 _buildTagPill(colors, activeTag, maxWidth: pillMaxWidth),
               _IconAction(
                 icon: Icons.search_rounded,
+                tooltip: '搜索',
                 onTap: _enterSearch,
               ),
               _IconAction(
                 icon: Icons.settings_outlined,
+                tooltip: '设置',
                 onTap: _openSettings,
               ),
             ],
@@ -1314,10 +1317,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 class _IconAction extends StatelessWidget {
   const _IconAction({
     required this.icon,
+    required this.tooltip,
     required this.onTap,
   });
 
   final IconData icon;
+  final String tooltip;
   final VoidCallback onTap;
 
   @override
@@ -1327,6 +1332,7 @@ class _IconAction extends StatelessWidget {
       icon: icon,
       onTap: onTap,
       hitSize: 44,
+      tooltip: tooltip,
     );
   }
 }
@@ -1406,9 +1412,12 @@ class _EmptyState extends StatelessWidget {
           Container(
             width: 52,
             height: 66,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(AppRadius.block),
-              border: Border.all(color: colors.chipBorder, width: 1.2),
+            decoration: ShapeDecoration(
+              shape: AppShape.outlined(
+                AppRadius.block,
+                colors.chipBorder,
+                width: 1.2,
+              ),
             ),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,

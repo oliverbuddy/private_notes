@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
+import '../ui/pressable.dart';
 
 /// 工具条能发出的命令。
 ///
@@ -328,39 +329,38 @@ class _MediaCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
-    return Material(
-      // 浅暖灰卡面：与 Aa 面板的动作卡共用同一层表面色，两套子菜单
-      // 看起来是同一套控件语言（而不是「白卡 + 无底图标」两种风格）。
-      color: colors.pageAlt,
-      borderRadius: BorderRadius.circular(AppRadius.card),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Container(
-          height: 104,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(AppRadius.card),
-          ),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: <Widget>[
-              Icon(
-                icon,
-                size: AppIcon.action,
-                color: colors.text.withValues(alpha: 0.78),
+    // 浅暖灰卡面：与 Aa 面板的动作卡共用同一层表面色，两套子菜单
+    // 看起来是同一套控件语言（而不是「白卡 + 无底图标」两种风格）。
+    return AppPressable(
+      onTap: onTap,
+      pressedColor: AppPress.overlay(context),
+      pressedScale: 0.98,
+      pressedOpacity: 1,
+      child: Container(
+        height: 104,
+        decoration: ShapeDecoration(
+          color: colors.pageAlt,
+          shape: AppShape.continuous(AppRadius.card),
+        ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: <Widget>[
+            Icon(
+              icon,
+              size: AppIcon.action,
+              color: colors.text.withValues(alpha: 0.78),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: AppFontSize.label,
+                height: 1,
+                letterSpacing: 0.2,
+                color: colors.text,
               ),
-              const SizedBox(height: 8),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: AppFontSize.label,
-                  height: 1,
-                  letterSpacing: 0.2,
-                  color: colors.text,
-                ),
-              ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -685,9 +685,11 @@ class _HeadingCell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
-    return InkWell(
+    return AppPressable(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(AppRadius.card),
+      pressedColor: AppPress.overlay(context),
+      pressedScale: 0.98,
+      pressedOpacity: 1,
       child: Container(
         // 与动作卡同高同宽：标题行也落在同一套网格里，不再「文字大小
         // 各占一块、和下面的图标行对不齐」。
@@ -696,9 +698,9 @@ class _HeadingCell extends StatelessWidget {
         alignment: Alignment.center,
         // 未选中铺一层浅暖灰卡面，选中换主色浅底：整行读起来是一组
         // 可按压的分段控件，而不是几段孤立的文字。
-        decoration: BoxDecoration(
+        decoration: ShapeDecoration(
           color: selected ? colors.accentBg : colors.pageAlt,
-          borderRadius: BorderRadius.circular(AppRadius.card),
+          shape: AppShape.continuous(AppRadius.card),
         ),
         child: Text(
           label,
@@ -736,17 +738,19 @@ class _ActionCell extends StatelessWidget {
     // 太淡，整组按钮看起来像禁用。弱化正文色仍保留可点的暗示。
     final foreground =
         selected ? colors.accent : colors.text.withValues(alpha: 0.78);
-    return InkWell(
+    return AppPressable(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(AppRadius.card),
+      pressedColor: AppPress.overlay(context),
+      pressedScale: 0.98,
+      pressedOpacity: 1,
       child: Container(
         // 与标题卡同高同宽：图标行与标题行完全对齐。
         height: 48,
         padding: const EdgeInsets.symmetric(horizontal: 6),
         alignment: Alignment.center,
-        decoration: BoxDecoration(
+        decoration: ShapeDecoration(
           color: selected ? colors.accentBg : colors.pageAlt,
-          borderRadius: BorderRadius.circular(AppRadius.card),
+          shape: AppShape.continuous(AppRadius.card),
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -800,9 +804,10 @@ class _TextToolButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
-    return InkWell(
+    return AppPressable(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(AppRadius.button),
+      pressedScale: 0.94,
+      pressedOpacity: 0.8,
       child: SizedBox(
         width: hitSize,
         height: hitSize,
@@ -863,9 +868,10 @@ class _ToolButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
-    return InkWell(
+    return AppPressable(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(AppRadius.button),
+      pressedScale: 0.94,
+      pressedOpacity: 0.8,
       child: SizedBox(
         width: hitSize,
         height: hitSize,
@@ -945,9 +951,11 @@ class _FixedButton extends StatelessWidget {
     final Color iconColor = enabled
         ? colors.text.withValues(alpha: isDark ? 0.86 : 0.72)
         : (isDark ? colors.text.withValues(alpha: 0.30) : colors.tertiary);
-    return InkWell(
+    return AppPressable(
       onTap: enabled ? onTap : null,
-      borderRadius: BorderRadius.circular(AppRadius.button),
+      enabled: enabled,
+      pressedScale: 0.94,
+      pressedOpacity: 0.8,
       child: Container(
         width: hitSize,
         height: hitSize,
