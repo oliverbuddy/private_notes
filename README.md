@@ -118,6 +118,13 @@ pinned: true
 - **原生通道**：`xiaoji/native`（Android Kotlin）：流式 zip 打包/解压、AES-256-GCM、PBKDF2、Keystore、系统身份验证、截屏保护与 SAF 目录写入。
 - **设计 token**：圆角走 `AppRadius`（block 8 / card 16 / button 20 / chip 4 / thumb 8 / search 18 / fab 20 / pill 999），大面容器统一 `AppShape` 连续圆角，0.5dp 细描边用 `AppColors.hairline`；字号统一 `AppFontSize`，不散落魔法值。
 
+## 1.37.1 更新
+
+- **详情页 ＋ 插入面板卡片宽度修复**：三张圆角大卡恢复等宽铺满，不再因为 `AppPressable` 蒙层 `Stack` 松约束而缩到图标文字宽度。
+- **表格单元格编辑弹层避让输入法**：弹层补上 `viewInsets` 底部留白，键盘弹出时输入框与「保存」浮在键盘上沿，不再被遮挡。
+- **详情页连带排查**：附件无法预览页的「用其他应用打开」按钮按文字宽度收缩（不再被撑成整屏宽）；历史版本预览的「恢复此版本」改用 `AppSheetButton`，与其它弹层按钮统一按压缩放。
+- **验证**：`flutter analyze` 零问题；全量 805 项测试通过（新增「插入面板三张卡片等宽铺满」与「表格单元格弹层键盘避让」两项回归测试）。
+
 ## 1.37.0 更新
 
 - **全站按压反馈收口**：编辑器工具条 / Aa 面板 / ＋ 面板、选区胶囊、附件卡片、锁屏数字键盘、提示条「撤销」、回收站「恢复 / 清空」、目录弹层、历史版本列表、表格单元格编辑弹层、附件预览按钮、图片查看器关闭按钮全部改走 `AppPressable` / `AppIconButton` / `AppSheetButton`，清除残留的 `InkWell` / `InkResponse` / `TextButton` / `OutlinedButton` / 原生 `IconButton` 水波纹。

@@ -1211,6 +1211,43 @@ void main() {
       expect(find.textContaining('苹果', findRichText: true), findsNothing);
     });
 
+    testWidgets('表格单元格弹层在键盘弹出时不被遮挡', (
+      WidgetTester tester,
+    ) async {
+      tester.view.physicalSize = const Size(360, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      final NoteRepository repository =
+          await _createRepository(tester, 'xiaoji_table_keyboard_');
+      await tester.pumpWidget(
+        _buildEditor(
+          repository,
+          _note('table-kb', '| 名称 | 数量 |\n| --- | --- |\n| 苹果 | 3 |'),
+          autoFocus: false,
+        ),
+      );
+      await _pumpFrames(tester, frames: 12);
+
+      await tester.tap(find.textContaining('苹果', findRichText: true));
+      await tester.pumpAndSettle();
+      expect(find.text('第 2 行 · 第 1 列'), findsOneWidget);
+
+      // 模拟弹出 300dp 高的输入法：默认底部弹层会被盖住，输入框必须整体
+      // 顶到键盘上沿之上。
+      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      final Rect field = tester.getRect(find.byType(TextField));
+      expect(
+        field.bottom,
+        lessThanOrEqualTo(640 - 300),
+        reason: '单元格输入框不能被输入法挡住',
+      );
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('弹层里插入行：表格结构真的变了', (WidgetTester tester) async {
       final NoteRepository repository =
           await _createRepository(tester, 'xiaoji_table_row_');

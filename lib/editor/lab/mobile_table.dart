@@ -542,11 +542,17 @@ class _TableCellSheetState extends State<_TableCellSheet> {
     final AppColors colors = AppColors.of(context);
     final bool canDeleteRow = widget.rowCount > 1;
     final bool canDeleteColumn = widget.columnCount > 1;
-    return SafeArea(
-      top: false,
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-        child: Column(
+    return Padding(
+      // 键盘是系统层，压得住 bottom sheet；让出 viewInsets 后输入框才浮在
+      // 键盘上沿，不被输入法挡住（与标签 / 链接弹层同一处理）。
+      padding: EdgeInsets.only(
+        bottom: MediaQuery.viewInsetsOf(context).bottom,
+      ),
+      child: SafeArea(
+        top: false,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+          child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
@@ -677,6 +683,7 @@ class _TableCellSheetState extends State<_TableCellSheet> {
               ),
             ),
           ],
+        ),
         ),
       ),
     );

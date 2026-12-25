@@ -337,6 +337,9 @@ class _MediaCard extends StatelessWidget {
       pressedScale: 0.98,
       pressedOpacity: 1,
       child: Container(
+        // AppPressable 的蒙层用 Stack 包内容，会给子项松约束：不显式撑满，
+        // 卡片圆角背景会缩到图标宽度（用户反馈「宽度贴着图标」）。
+        width: double.infinity,
         height: 104,
         decoration: ShapeDecoration(
           color: colors.pageAlt,

@@ -5459,9 +5459,11 @@ class _VersionPreviewSheet extends StatelessWidget {
                   AppSpace.lg,
                   AppSpace.lg,
                 ),
-                child: FilledButton(
-                  onPressed: () => Navigator.of(context).pop(true),
-                  child: const Text('恢复此版本'),
+                child: AppSheetButton(
+                  label: '恢复此版本',
+                  background: colors.accent,
+                  foreground: colors.page,
+                  onTap: () => Navigator.of(context).pop(true),
                 ),
               ),
             ],

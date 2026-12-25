@@ -309,7 +309,6 @@ class _PreviewError extends StatelessWidget {
               pressedOpacity: 0.8,
               child: Container(
                 height: AppSize.button,
-                alignment: Alignment.center,
                 padding: const EdgeInsets.symmetric(
                   horizontal: AppSpace.xl,
                 ),
@@ -320,12 +319,17 @@ class _PreviewError extends StatelessWidget {
                     colors.chipBorder,
                   ),
                 ),
-                child: Text(
-                  '用其他应用打开',
-                  style: TextStyle(
-                    fontSize: AppFontSize.labelLg,
-                    fontWeight: AppWeight.medium,
-                    color: colors.accent,
+                // widthFactor 1：按钮按文字宽度收缩，不被 Column 的松约束
+                // 撑成整屏宽（此前 OutlinedButton 是内容宽）。
+                child: Center(
+                  widthFactor: 1,
+                  child: Text(
+                    '用其他应用打开',
+                    style: TextStyle(
+                      fontSize: AppFontSize.labelLg,
+                      fontWeight: AppWeight.medium,
+                      color: colors.accent,
+                    ),
                   ),
                 ),
               ),

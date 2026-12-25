@@ -3,6 +3,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:xiaoji/editor/markdown_toolbar.dart';
 import 'package:xiaoji/theme/app_theme.dart';
+import 'package:xiaoji/ui/pressable.dart';
 
 /// 详情页底部工具栏 / Aa 面板的跨机型布局回归。
 ///
@@ -108,5 +109,37 @@ void main() {
       320,
       1.3,
     );
+  });
+
+  testWidgets('附件面板三张卡片等宽铺满，圆角背景不贴着图标缩成一小块', (
+    WidgetTester tester,
+  ) async {
+    await _pump(tester, MarkdownAttachPanel(onPick: (_) {}), 360, 1.0);
+
+    final List<double> widths = <double>[];
+    for (final String label in <String>['相册', '拍照', '文件']) {
+      final Finder card = find.ancestor(
+        of: find.text(label),
+        matching: find.byType(AppPressable),
+      );
+      expect(card, findsOneWidget);
+      final double cardWidth = tester.getSize(card).width;
+      widths.add(cardWidth);
+
+      // 背景圆角矩形必须和整张卡片同宽，而不是包着图标文字缩成一小块。
+      final Finder background = find.descendant(
+        of: card,
+        matching: find.byType(DecoratedBox),
+      );
+      expect(
+        tester.getSize(background).width,
+        closeTo(cardWidth, 0.5),
+        reason: '$label 卡片背景必须铺满整格',
+      );
+      expect(cardWidth, greaterThan(80));
+    }
+    expect((widths[0] - widths[1]).abs(), lessThan(0.5));
+    expect((widths[1] - widths[2]).abs(), lessThan(0.5));
+    expect(tester.takeException(), isNull);
   });
 }
