@@ -40,6 +40,19 @@ class SecurityService {
     }
   }
 
+  /// 开机以来的单调毫秒数（不受系统时间修改影响）。
+  ///
+  /// 桌面 / 测试环境没有原生实现时返回 null，调用方回退到墙钟。
+  Future<int?> elapsedRealtimeMs() async {
+    try {
+      return await _channel.invokeMethod<int>('elapsedRealtime');
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+  }
+
   /// 生成 16 字节随机盐（base64）。
   Future<String> randomSalt() async {
     final String? value = await _channel.invokeMethod<String>('randomSalt');

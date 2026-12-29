@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:xiaoji/data/note_store.dart';
 import 'package:xiaoji/models/note.dart';
@@ -132,5 +133,89 @@ void main() {
     final List<NoteVersion> versions = await store.listVersions(note.id);
     expect(versions.length, lessThanOrEqualTo(21));
     expect(versions, isNotEmpty);
+  });
+
+  test('明文笔记锁定后，历史版本里的旧明文被清掉', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    const MethodChannel channel = MethodChannel('xiaoji/native');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (MethodCall call) async {
+      if (call.method == 'sealText') {
+        return 'CIPHERTEXT';
+      }
+      return null;
+    });
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null);
+    });
+
+    final NoteStore store = await _createStore();
+    final Note plain = Note(
+      id: 'n7',
+      created: base,
+      updated: base,
+      body: '敏感明文',
+    );
+    await store.saveNote(plain);
+    await store.saveNote(plain.copyWith(body: '敏感明文第二版'));
+    expect(
+      await store.listVersions(plain.id),
+      isNotEmpty,
+      reason: '锁定前应有明文历史版本',
+    );
+
+    // 锁定：明文 → 密文。
+    await store.saveNote(plain.copyWith(
+      locked: true,
+      title: '敏感明文第二版',
+      body: '敏感明文第二版',
+    ));
+
+    expect(
+      await store.listVersions(plain.id),
+      isEmpty,
+      reason: '锁定后不能残留明文历史版本',
+    );
+    expect(
+      await store.versionDirectoryOf(plain.id).exists(),
+      isFalse,
+      reason: '版本目录里不能留下任何旧明文快照',
+    );
+    final String onDisk = await File(store.pathFor(plain)).readAsString();
+    // 正文必须整体是密文（首行明文标题是已告知的设计，不算残留）。
+    final String bodyPart = onDisk.substring(onDisk.indexOf('\n---\n') + 5).trim();
+    expect(bodyPart, 'XIAOJI-LOCK-1:CIPHERTEXT');
+    expect(bodyPart, isNot(contains('敏感明文')));
+  });
+
+  test('purgePlaintextVersions 清掉遗留明文快照，保留密文版本', () async {
+    final NoteStore store = await _createStore();
+    final Note locked = Note(
+      id: 'n8',
+      created: base,
+      updated: base,
+      locked: true,
+      body: '${Note.lockEnvelopePrefix}AAA',
+    );
+    await store.saveNote(locked);
+    final Directory dir = store.versionDirectoryOf(locked.id);
+    await dir.create(recursive: true);
+    // 旧版本锁定时留下的明文快照 + 一条正常密文快照。
+    await File('${dir.path}/20261108-090000-000.md').writeAsString(
+      Note(id: 'n8', created: base, updated: base, body: '旧明文内容').encode(),
+    );
+    await File('${dir.path}/20261108-090500-000.md').writeAsString(
+      locked.copyWith(body: '${Note.lockEnvelopePrefix}BBB').encode(),
+    );
+
+    final int removed = await store.purgePlaintextVersions(locked.id);
+    expect(removed, 1);
+    final List<NoteVersion> left = await store.listVersions(locked.id);
+    expect(left, hasLength(1));
+    expect(
+      await store.readVersion(left.single),
+      contains('XIAOJI-LOCK-1:BBB'),
+    );
   });
 }

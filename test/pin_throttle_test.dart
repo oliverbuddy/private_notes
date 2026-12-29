@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:xiaoji/data/note_repository.dart';
 import 'package:xiaoji/data/note_store.dart';
@@ -71,6 +72,18 @@ void main() {
           .copyWith(pinLockedUntil: '2026-12-08T10:00:30.000');
       expect(locked.copyWith(clearPinLockout: true).pinLockedUntil, isNull);
     });
+
+    test('单调时钟截止时间随 JSON 往返，并随退避一起清除', () {
+      final NoteSettings original = const NoteSettings().copyWith(
+        pinFailedAttempts: 5,
+        pinLockedUntil: '2026-12-08T10:00:30.000',
+        pinLockedUntilElapsed: 123456,
+      );
+      expect(NoteSettings.fromJson(original.toJson()), original);
+      final NoteSettings cleared = original.copyWith(clearPinLockout: true);
+      expect(cleared.pinLockedUntil, isNull);
+      expect(cleared.pinLockedUntilElapsed, isNull);
+    });
   });
 
   group('PinAttemptGuard 计数落盘', () {
@@ -117,6 +130,43 @@ void main() {
         repository.settings.copyWith(pinLockedUntil: 'not-a-date'),
       );
       expect(PinAttemptGuard(repository).remainingSeconds, 0);
+    });
+
+    test('拨快系统时间不能绕过退避：取单调时钟与墙钟较大值', () async {
+      const MethodChannel channel = MethodChannel('xiaoji/native');
+      int elapsed = 1000000;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (MethodCall call) async {
+        if (call.method == 'elapsedRealtime') {
+          return elapsed;
+        }
+        return null;
+      });
+      addTearDown(() {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, null);
+      });
+
+      final PinAttemptGuard guard = PinAttemptGuard(repository);
+      for (var i = 0; i < 5; i++) {
+        await guard.recordFailure();
+      }
+      expect(repository.settings.pinLockedUntilElapsed, isNotNull);
+
+      // 模拟用户把系统时间往前拨：墙钟截止时间已过，但单调时钟仍在窗口内。
+      await repository.updateSettings(
+        repository.settings.copyWith(
+          pinLockedUntil: DateTime.now()
+              .subtract(const Duration(hours: 1))
+              .toIso8601String(),
+        ),
+      );
+      elapsed += 1000;
+      expect(await guard.remainingSecondsGuarded(), greaterThan(0));
+
+      // 单调时钟也走完：放行。
+      elapsed += 120000;
+      expect(await guard.remainingSecondsGuarded(), 0);
     });
   });
 }

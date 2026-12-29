@@ -1,5 +1,6 @@
 import '../data/note_repository.dart';
 import '../models/note_settings.dart';
+import 'security_service.dart';
 
 /// 应用锁 PIN 的失败退避策略。
 ///
@@ -66,15 +67,43 @@ class PinAttemptGuard {
 
   bool get isLockedOut => remainingSeconds > 0;
 
+  /// 结合单调时钟的剩余秒数：取墙钟与开机单调时钟的较大值。
+  ///
+  /// 系统时间可以被用户往前拨来提前结束退避；单调时钟（`elapsedRealtime`）
+  /// 不受修改系统时间影响，因此只要它还显示在退避窗口内就继续拒绝。
+  /// 非 Android 环境拿不到单调时钟时回退到墙钟。
+  Future<int> remainingSecondsGuarded() async {
+    final int wall = remainingSeconds;
+    final int? deadline = repository.settings.pinLockedUntilElapsed;
+    if (deadline == null) {
+      return wall;
+    }
+    final int? elapsedNow = await const SecurityService().elapsedRealtimeMs();
+    if (elapsedNow == null) {
+      return wall;
+    }
+    final int mono = ((deadline - elapsedNow) / 1000).ceil();
+    return mono > wall ? mono : wall;
+  }
+
   /// 记一次失败：累计次数并写入下一档退避截止时间。
   Future<void> recordFailure() async {
     final NoteSettings settings = repository.settings;
     final int failures = settings.pinFailedAttempts + 1;
-    final DateTime? until = PinThrottle.lockedUntil(DateTime.now(), failures);
+    final DateTime now = DateTime.now();
+    final DateTime? until = PinThrottle.lockedUntil(now, failures);
+    int? elapsedUntil;
+    if (until != null) {
+      final int? elapsedNow = await const SecurityService().elapsedRealtimeMs();
+      if (elapsedNow != null) {
+        elapsedUntil = elapsedNow + until.difference(now).inMilliseconds;
+      }
+    }
     await repository.updateSettings(
       settings.copyWith(
         pinFailedAttempts: failures,
         pinLockedUntil: until?.toIso8601String(),
+        pinLockedUntilElapsed: elapsedUntil,
         clearPinLockout: until == null,
       ),
     );

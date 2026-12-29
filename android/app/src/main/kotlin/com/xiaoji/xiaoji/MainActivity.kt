@@ -93,6 +93,7 @@ class MainActivity : FlutterActivity() {
                         call.argument<String>("reason") ?: "验证身份",
                         result,
                     )
+                    "elapsedRealtime" -> result.success(android.os.SystemClock.elapsedRealtime())
                     "randomSalt" -> securityBridge.randomSalt(result)
                     "hashPin" -> securityBridge.hashPin(
                         call.argument<String>("pin") ?: "",

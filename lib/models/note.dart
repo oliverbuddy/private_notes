@@ -70,7 +70,7 @@ class Note {
 
   /// 生成新笔记 id。时间戳前缀让文件名天然按时间排序。
   static String generateId(DateTime now) {
-    final random = Random();
+    final random = Random.secure();
     final hex = random.nextInt(0xFFFF).toRadixString(16).padLeft(4, '0');
     return '${formatIdStamp(now)}-$hex';
   }

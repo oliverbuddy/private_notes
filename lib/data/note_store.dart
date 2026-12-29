@@ -222,8 +222,28 @@ class NoteStore {
     final Note toWrite = await prepareNoteForDisk(note);
     final target = File(pathFor(toWrite));
     await target.parent.create(recursive: true);
+    // 明文 → 密文（锁定）：磁盘上旧的历史版本全是明文，必须一起清掉，
+    // 否则「锁定后正文加密」的承诺被 versions/ 里的旧稿绕过。
+    bool lockingFromPlaintext = false;
+    if (toWrite.locked && await target.exists()) {
+      try {
+        final Note? old = Note.decode(
+          await target.readAsString(),
+          fallbackId: toWrite.id,
+        );
+        if (old != null && !old.locked) {
+          lockingFromPlaintext = true;
+          final Directory versions = versionDirectoryOf(toWrite.id);
+          if (await versions.exists()) {
+            await versions.delete(recursive: true);
+          }
+        }
+      } catch (_) {
+        // 旧文件读不出（损坏等）：按正常覆盖走，不阻断保存。
+      }
+    }
     // 覆盖前给旧内容留一版：版本是「保存前的原始字节」，锁定笔记即密文。
-    if (keepHistory && await target.exists()) {
+    if (keepHistory && !lockingFromPlaintext && await target.exists()) {
       try {
         await _snapshotBeforeOverwrite(
           noteId: toWrite.id,
@@ -1003,6 +1023,38 @@ class NoteStore {
       }
     }
     return result;
+  }
+
+  /// 清理某条锁定笔记历史版本里残留的旧明文快照（旧版本锁定时留下的）。
+  ///
+  /// 密文版本保留；明文版本直接删除。返回删除数量。
+  Future<int> purgePlaintextVersions(String noteId) async {
+    final Directory directory = versionDirectoryOf(noteId);
+    if (!await directory.exists()) {
+      return 0;
+    }
+    var removed = 0;
+    await for (final FileSystemEntity entity in directory.list()) {
+      if (entity is! File ||
+          !entity.path.toLowerCase().endsWith('.md') ||
+          entity.path.endsWith('.tmp')) {
+        continue;
+      }
+      try {
+        final Note? version = Note.decode(
+          await entity.readAsString(),
+          fallbackId: noteId,
+        );
+        if (version != null && version.locked) {
+          continue;
+        }
+        await entity.delete();
+        removed += 1;
+      } catch (_) {
+        // 单个坏版本删不掉不影响其余文件。
+      }
+    }
+    return removed;
   }
 
   /// 写回锁定笔记的密文正文（保持 frontmatter 中的 locked: true）。

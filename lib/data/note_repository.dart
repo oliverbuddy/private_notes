@@ -383,6 +383,14 @@ class NoteRepository extends ChangeNotifier {
         // 临时文件清理失败忽略，不影响笔记数据。
       }
       try {
+        // 旧版本锁定时会把明文旧稿留进 versions/，启动时清掉残留明文。
+        for (final Note note in _notes.where((Note note) => note.locked)) {
+          await _store.purgePlaintextVersions(note.id);
+        }
+      } catch (_) {
+        // 清理失败不影响使用，下次再试。
+      }
+      try {
         await _store.backup.ensureAutoBackup();
         if (_lastBackupError != null) {
           _lastBackupError = null;

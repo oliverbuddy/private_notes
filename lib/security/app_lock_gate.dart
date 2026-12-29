@@ -32,7 +32,14 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
 
   late bool _locked = widget.repository.settings.lockEnabled;
   DateTime? _backgroundedAt;
+
+  /// 离场时长用单调秒表计量：系统时间被回拨时 `DateTime.now()` 差值为负，
+  /// 会让「1/5 分钟自动锁定」判定失效。
+  final Stopwatch _awayTimer = Stopwatch();
   bool _authenticating = false;
+
+  /// 当前 PIN 退避剩余秒数（墙钟与开机单调时钟取较大值）。
+  int _lockoutSeconds = 0;
 
   /// 设备没有系统安全锁屏时，锁屏页内联展示 PIN 输入。
   ///
@@ -63,7 +70,7 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     widget.repository.addListener(_onSettingsChanged);
     _applySecureFlag();
-    _syncLockoutTicker();
+    unawaited(_refreshLockout());
   }
 
   @override
@@ -79,19 +86,28 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
     super.dispose();
   }
 
+  /// 用墙钟 + 单调时钟重新计算退避剩余秒数，并同步倒计时定时器。
+  Future<void> _refreshLockout() async {
+    final int remaining = await _pinGuard.remainingSecondsGuarded();
+    if (!mounted) {
+      return;
+    }
+    if (remaining != _lockoutSeconds) {
+      setState(() => _lockoutSeconds = remaining);
+    }
+    _syncLockoutTicker();
+  }
+
   /// 退避窗口内每秒刷新一次倒计时；窗口结束后自动停表。
   ///
   /// 只在需要时存在定时器：锁屏页平时不跑任何周期性任务。
   void _syncLockoutTicker() {
-    if (_pinGuard.isLockedOut) {
+    if (_lockoutSeconds > 0) {
       _lockoutTicker ??= Timer.periodic(const Duration(seconds: 1), (Timer _) {
         if (!mounted) {
           return;
         }
-        if (!_pinGuard.isLockedOut) {
-          _stopLockoutTicker();
-        }
-        setState(() {});
+        unawaited(_refreshLockout());
       });
     } else {
       _stopLockoutTicker();
@@ -136,11 +152,13 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
       }
       final DateTime? leftAt = _backgroundedAt;
       _backgroundedAt = null;
+      _awayTimer.stop();
       if (leftAt == null || _locked) {
         return;
       }
       final int timeout = widget.repository.settings.autoLockSeconds;
-      if (DateTime.now().difference(leftAt).inSeconds >= timeout) {
+      // 用单调秒表而不是墙钟差值：用户回拨系统时间绕不过自动锁定。
+      if (_awayTimer.elapsed.inSeconds >= timeout) {
         setState(() => _locked = true);
         _applySecureFlag();
       }
@@ -163,6 +181,9 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
     }
     if (state == AppLifecycleState.paused) {
       _backgroundedAt = DateTime.now();
+      _awayTimer
+        ..reset()
+        ..start();
       if (widget.repository.settings.autoLockSeconds == 0) {
         // 「立即锁定」：一退到后台就锁，回来必验证。
         if (!_locked) {
@@ -242,7 +263,9 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
       _pinSetup = false;
       _pinDigits = '';
       _pinError = null;
+      _lockoutSeconds = 0;
     });
+    _awayTimer.stop();
     _stopLockoutTicker();
     // 验证成功后必须清掉离场时间：系统凭证页关闭会紧接着来一次 resumed，
     // 残留的 _backgroundedAt 会让「立即锁定 / 1 分钟」判定成立而重新上锁。
@@ -252,8 +275,8 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
 
   /// 校验锁屏页里输入的 PIN；[_pinSetup] 为真时改为「设置并解锁」。
   Future<void> _submitPin() async {
-    if (_pinDigits.length < 4) {
-      setState(() => _pinError = '请输入 4–6 位 PIN');
+    if (_pinDigits.length < 6) {
+      setState(() => _pinError = '请输入 6 位 PIN');
       return;
     }
     if (_pinSetup) {
@@ -264,16 +287,27 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
     final String? salt = settings.pinSalt;
     final String? hash = settings.pinHash;
     if (salt == null || hash == null) {
-      _onUnlocked();
+      // 异常状态（没有可校验的 PIN）：不能直接放行，改为先设置 PIN。
+      setState(() {
+        _pinSetup = true;
+        _pinDigits = '';
+        _pinError = '请先设置应用锁 PIN';
+      });
       return;
     }
     // 退避窗口内直接拒绝：连尝试的机会都不给，避免「一直点」把等待刷没。
-    final int wait = _pinGuard.remainingSeconds;
+    // 用墙钟 + 单调时钟的较大值：拨快系统时间绕不过等待。
+    final int wait = await _pinGuard.remainingSecondsGuarded();
+    if (!mounted) {
+      return;
+    }
     if (wait > 0) {
       setState(() {
         _pinDigits = '';
+        _lockoutSeconds = wait;
         _pinError = 'PIN 错误次数过多，请 $wait 秒后重试';
       });
+      _syncLockoutTicker();
       return;
     }
     if (_authenticating) {
@@ -299,8 +333,12 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
         if (!mounted) {
           return;
         }
-        final int nextWait = _pinGuard.remainingSeconds;
+        final int nextWait = await _pinGuard.remainingSecondsGuarded();
+        if (!mounted) {
+          return;
+        }
         setState(() {
+          _lockoutSeconds = nextWait;
           _pinError = nextWait > 0
               ? 'PIN 不正确，请 $nextWait 秒后重试'
               : 'PIN 不正确';
@@ -359,8 +397,8 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
       return widget.child;
     }
     final AppColors colors = AppColors.of(context);
-    // 退避剩余秒数：每秒由 [_syncLockoutTicker] 触发重建，倒计时因此是活的。
-    final int lockoutSeconds = _pinGuard.remainingSeconds;
+    // 退避剩余秒数：每秒由 [_syncLockoutTicker] 刷新，倒计时因此是活的。
+    final int lockoutSeconds = _lockoutSeconds;
     // 用 Stack 盖住整个 Navigator，而不是把 child 从树上摘掉：
     // 摘掉会销毁 Navigator 状态（锁定时正在编辑的页面会被关掉）。
     // 锁定时 child 以 Visibility 隐藏（不绘制、不响应点击），解锁后原样回来。
@@ -435,7 +473,7 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
                           // 能切到 PIN 键盘，否则用户看不到倒计时、也不知道
                           // 为什么点不动。
                           onPressed: _authenticating ||
-                                  (_pinMode && _pinGuard.isLockedOut)
+                                  (_pinMode && lockoutSeconds > 0)
                               ? null
                               : (_pinMode ? _submitPin : _unlock),
                           child: _authenticating

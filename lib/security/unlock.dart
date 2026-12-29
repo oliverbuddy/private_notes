@@ -29,16 +29,42 @@ Future<bool> verifyIdentity(
   final String? salt = settings.pinSalt;
   final String? hash = settings.pinHash;
   if (salt == null || hash == null) {
-    // 没有任何验证方式：放行，避免把用户锁在自己的数据外。
-    return true;
+    // 设备没有安全锁屏、也没有备用 PIN：不能直接放行（否则应用锁和
+    // 笔记锁定都形同虚设）。与锁屏闸门一致：先让用户设置一个 PIN 再继续。
+    if (!context.mounted) {
+      return false;
+    }
+    final String? pin = await promptPinSheet(context, title: '设置应用锁 PIN');
+    if (pin == null || !context.mounted) {
+      return false;
+    }
+    try {
+      final String newSalt = await kSecurity.randomSalt();
+      final String newHash = await kSecurity.hashPin(pin: pin, salt: newSalt);
+      await repository.updateSettings(
+        repository.settings.copyWith(pinHash: newHash, pinSalt: newSalt),
+      );
+      await PinAttemptGuard(repository).recordSuccess();
+      return true;
+    } catch (error) {
+      if (context.mounted) {
+        showSnack(context, message: '无法设置 PIN：$error');
+      }
+      return false;
+    }
   }
   if (!context.mounted) {
     return false;
   }
   final PinAttemptGuard guard = PinAttemptGuard(repository);
-  final int wait = guard.remainingSeconds;
+  final int wait = await guard.remainingSecondsGuarded();
   if (wait > 0) {
-    showSnack(context, message: 'PIN 错误次数过多，请 $wait 秒后重试');
+    if (context.mounted) {
+      showSnack(context, message: 'PIN 错误次数过多，请 $wait 秒后重试');
+    }
+    return false;
+  }
+  if (!context.mounted) {
     return false;
   }
   final String? pin = await promptPinSheet(context, title: '输入应用锁 PIN');
@@ -51,12 +77,14 @@ Future<bool> verifyIdentity(
     // PIN 输错时给明确反馈：调用方失败后通常直接退出当前动作，
     // 没有这句话用户会以为是「点了没反应」。
     if (context.mounted) {
-      final int nextWait = guard.remainingSeconds;
-      showSnack(
-        context,
-        message:
-            nextWait > 0 ? 'PIN 不正确，请 $nextWait 秒后重试' : 'PIN 不正确',
-      );
+      final int nextWait = await guard.remainingSecondsGuarded();
+      if (context.mounted) {
+        showSnack(
+          context,
+          message:
+              nextWait > 0 ? 'PIN 不正确，请 $nextWait 秒后重试' : 'PIN 不正确',
+        );
+      }
     }
     return false;
   }
@@ -64,7 +92,7 @@ Future<bool> verifyIdentity(
   return true;
 }
 
-/// 通用 PIN 输入弹层（4–6 位数字）。
+/// 通用 PIN 输入弹层（6 位数字）。
 ///
 /// 用 [PinEntry] 的应用内数字键盘，不接系统 IME：`TextField` 的 composing
 /// 状态在安卓上会和程序状态打架，实测出现「退格后重输一位却补满 6 位」。
@@ -103,7 +131,8 @@ Future<String?> promptPinSheet(
                   SizedBox(
                     height: AppSize.button,
                     child: FilledButton(
-                      onPressed: pin.length >= 4
+                      // 6 位起：4 位只有一万种组合，离线枚举门槛太低。
+                      onPressed: pin.length >= 6
                           ? () => Navigator.of(sheetContext).pop(pin)
                           : null,
                       child: const Text('确定'),

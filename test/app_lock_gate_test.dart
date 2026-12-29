@@ -8,6 +8,7 @@ import 'package:xiaoji/data/note_repository.dart';
 import 'package:xiaoji/data/note_store.dart';
 import 'package:xiaoji/security/app_lock_gate.dart';
 import 'package:xiaoji/security/security_service.dart';
+import 'package:xiaoji/security/unlock.dart';
 import 'package:xiaoji/theme/app_theme.dart';
 
 /// 应用锁回归测试：
@@ -385,6 +386,85 @@ void main() {
         reason: '回到前台、未到锁定时间时恢复截屏',
       );
       expect(find.text('小记已锁定'), findsNothing);
+    });
+  });
+
+  group('敏感动作身份校验', () {
+    testWidgets('设备无锁屏且未设 PIN：verifyIdentity 不再放行，先设置 PIN', (
+      WidgetTester tester,
+    ) async {
+      final repository = await openRepository(tester, autoLockSeconds: 0);
+      mockSecurityChannel(tester, deviceSecure: false);
+      bool? result;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          home: Scaffold(
+            body: Builder(
+              builder: (BuildContext context) => TextButton(
+                onPressed: () async {
+                  result = await verifyIdentity(
+                    context,
+                    repository: repository,
+                    reason: '测试',
+                  );
+                },
+                child: const Text('触发'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('触发'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      // 关键回归：以前这里直接返回 true，等于锁定形同虚设。
+      expect(result, isNull, reason: '不能无验证直接放行');
+      expect(find.text('设置应用锁 PIN'), findsOneWidget);
+
+      for (final String digit in <String>['1', '2', '3', '4', '5', '6']) {
+        await tester.tap(find.text(digit));
+        await tester.pump();
+      }
+      await tester.tap(find.text('确定'));
+      for (var i = 0; i < 100; i++) {
+        await tester.runAsync(() async {
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+        });
+        await tester.pump();
+        if (result != null) {
+          break;
+        }
+      }
+      expect(result, isTrue);
+      expect(repository.settings.pinHash, isNotNull);
+    });
+
+    testWidgets('已有 PIN 时输入不足 6 位不会提交', (WidgetTester tester) async {
+      final repository = await openRepository(tester, autoLockSeconds: 0);
+      mockSecurityChannel(tester, deviceSecure: false);
+      await tester.runAsync(() async {
+        await repository.updateSettings(
+          repository.settings.copyWith(
+            pinHash: 'aGFzaA==',
+            pinSalt: 'c2FsdA==',
+          ),
+        );
+      });
+      await pumpGate(tester, repository);
+
+      await tester.tap(find.text('解锁'));
+      await tester.pump();
+      for (final String digit in <String>['1', '2', '3', '4']) {
+        await tester.tap(find.text(digit));
+        await tester.pump();
+      }
+      await tester.tap(find.text('解锁'));
+      await tester.pump();
+
+      expect(find.text('请输入 6 位 PIN'), findsOneWidget);
+      expect(find.text('小记已锁定'), findsOneWidget);
     });
   });
 }

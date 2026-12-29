@@ -91,6 +91,7 @@ class NoteSettings {
     this.pinSalt,
     this.pinFailedAttempts = 0,
     this.pinLockedUntil,
+    this.pinLockedUntilElapsed,
     this.secureScreen = true,
     this.externalBackupUri,
     this.lastExternalBackupAt,
@@ -123,6 +124,12 @@ class NoteSettings {
 
   /// PIN 处于退避窗口时的截止时间（ISO 字符串）；null = 不在退避中。
   final String? pinLockedUntil;
+
+  /// 退避截止时间对应的开机单调毫秒数（`elapsedRealtime`）。
+  ///
+  /// 墙钟可以被用户往前拨来提前结束退避；校验时取墙钟与单调时钟的
+  /// 较大值，拨快时间也绕不过等待。旧数据 / 非 Android 环境为 null。
+  final int? pinLockedUntilElapsed;
 
   /// 锁定期间、以及离开前台期间禁止截屏 / 多任务预览（FLAG_SECURE）。
   final bool secureScreen;
@@ -160,6 +167,7 @@ class NoteSettings {
     String? pinSalt,
     int? pinFailedAttempts,
     String? pinLockedUntil,
+    int? pinLockedUntilElapsed,
     bool clearPinLockout = false,
     bool? secureScreen,
     String? externalBackupUri,
@@ -183,6 +191,9 @@ class NoteSettings {
       pinLockedUntil: clearPinLockout
           ? null
           : (pinLockedUntil ?? this.pinLockedUntil),
+      pinLockedUntilElapsed: clearPinLockout
+          ? null
+          : (pinLockedUntilElapsed ?? this.pinLockedUntilElapsed),
       secureScreen: secureScreen ?? this.secureScreen,
       // 可空字段没法用 ?? 表达「清空」，关闭外置备份时显式传 clear。
       externalBackupUri: clearExternalBackup
@@ -208,6 +219,8 @@ class NoteSettings {
         if (pinSalt != null) 'pinSalt': pinSalt,
         if (pinFailedAttempts > 0) 'pinFailedAttempts': pinFailedAttempts,
         if (pinLockedUntil != null) 'pinLockedUntil': pinLockedUntil,
+        if (pinLockedUntilElapsed != null)
+          'pinLockedUntilElapsed': pinLockedUntilElapsed,
         'secureScreen': secureScreen,
         if (externalBackupUri != null) 'externalBackupUri': externalBackupUri,
         if (lastExternalBackupAt != null)
@@ -233,6 +246,7 @@ class NoteSettings {
     final pinSalt = json['pinSalt'];
     final pinFailedAttempts = json['pinFailedAttempts'];
     final pinLockedUntil = json['pinLockedUntil'];
+    final pinLockedUntilElapsed = json['pinLockedUntilElapsed'];
     final secureScreen = json['secureScreen'];
     final externalBackupUri = json['externalBackupUri'];
     final lastExternalBackupAt = json['lastExternalBackupAt'];
@@ -255,6 +269,10 @@ class NoteSettings {
           pinLockedUntil is String && pinLockedUntil.isNotEmpty
               ? pinLockedUntil
               : null,
+      pinLockedUntilElapsed: pinLockedUntilElapsed is int &&
+              pinLockedUntilElapsed > 0
+          ? pinLockedUntilElapsed
+          : null,
       secureScreen: secureScreen is bool ? secureScreen : true,
       externalBackupUri: externalBackupUri is String && externalBackupUri.isNotEmpty
           ? externalBackupUri
@@ -284,6 +302,7 @@ class NoteSettings {
       other.pinSalt == pinSalt &&
       other.pinFailedAttempts == pinFailedAttempts &&
       other.pinLockedUntil == pinLockedUntil &&
+      other.pinLockedUntilElapsed == pinLockedUntilElapsed &&
       other.secureScreen == secureScreen &&
       other.externalBackupUri == externalBackupUri &&
       other.lastExternalBackupAt == lastExternalBackupAt &&
@@ -302,6 +321,7 @@ class NoteSettings {
         pinSalt,
         pinFailedAttempts,
         pinLockedUntil,
+        pinLockedUntilElapsed,
         secureScreen,
         externalBackupUri,
         lastExternalBackupAt,
