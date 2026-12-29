@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -14,6 +15,34 @@ Future<NoteStore> _createStore() async {
   });
   return NoteStore.openAt(Directory('${temp.path}/Xiaoji'));
 }
+
+/// 模拟原生加解密：sealText 返回正文的 base64，openText 还原；
+/// 非法 base64 视为解密失败。
+void _mockCipherChannel() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  const MethodChannel channel = MethodChannel('xiaoji/native');
+  TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      .setMockMethodCallHandler(channel, (MethodCall call) async {
+    if (call.method == 'sealText') {
+      return base64Encode(utf8.encode(call.arguments['text'] as String));
+    }
+    if (call.method == 'openText') {
+      final String payload = call.arguments['payload'] as String;
+      try {
+        return utf8.decode(base64Decode(payload));
+      } catch (_) {
+        throw PlatformException(code: 'open_failed');
+      }
+    }
+    return null;
+  });
+  addTearDown(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, null);
+  });
+}
+
+String _enc(String text) => base64Encode(utf8.encode(text));
 
 void main() {
   final DateTime base = DateTime(2026, 11, 8, 9, 0);
@@ -135,61 +164,54 @@ void main() {
     expect(versions, isNotEmpty);
   });
 
-  test('明文笔记锁定后，历史版本里的旧明文被清掉', () async {
-    TestWidgetsFlutterBinding.ensureInitialized();
-    const MethodChannel channel = MethodChannel('xiaoji/native');
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, (MethodCall call) async {
-      if (call.method == 'sealText') {
-        return 'CIPHERTEXT';
-      }
-      return null;
-    });
-    addTearDown(() {
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(channel, null);
-    });
-
+  test('锁定后历史版本转成密文、解锁后转回明文（闭环）', () async {
+    _mockCipherChannel();
     final NoteStore store = await _createStore();
     final Note plain = Note(
       id: 'n7',
       created: base,
       updated: base,
-      body: '敏感明文',
+      body: '第一版',
     );
     await store.saveNote(plain);
-    await store.saveNote(plain.copyWith(body: '敏感明文第二版'));
-    expect(
-      await store.listVersions(plain.id),
-      isNotEmpty,
-      reason: '锁定前应有明文历史版本',
-    );
+    await store.saveNote(plain.copyWith(body: '第二版'));
+    expect(await store.listVersions(plain.id), hasLength(1));
 
-    // 锁定：明文 → 密文。
+    // 锁定：明文 → 密文。已有版本必须一起加密，且保留历史。
     await store.saveNote(plain.copyWith(
       locked: true,
-      title: '敏感明文第二版',
-      body: '敏感明文第二版',
+      title: '第二版',
+      body: '第二版',
     ));
+    final List<NoteVersion> lockedVersions = await store.listVersions(plain.id);
+    expect(lockedVersions, hasLength(1), reason: '锁定时不能丢掉历史版本');
+    for (final NoteVersion version in lockedVersions) {
+      final String raw = await store.readVersion(version);
+      expect(raw, contains('locked: true'));
+      expect(raw, contains('XIAOJI-LOCK-1:'));
+      expect(raw, isNot(contains('第一版')));
+      // 预览时能解密回明文，而不是显示密文符号。
+      final Note? preview = await store.readVersionPlain(version);
+      expect(preview, isNotNull);
+      expect(preview!.body, '第一版');
+    }
 
-    expect(
-      await store.listVersions(plain.id),
-      isEmpty,
-      reason: '锁定后不能残留明文历史版本',
-    );
-    expect(
-      await store.versionDirectoryOf(plain.id).exists(),
-      isFalse,
-      reason: '版本目录里不能留下任何旧明文快照',
-    );
-    final String onDisk = await File(store.pathFor(plain)).readAsString();
-    // 正文必须整体是密文（首行明文标题是已告知的设计，不算残留）。
-    final String bodyPart = onDisk.substring(onDisk.indexOf('\n---\n') + 5).trim();
-    expect(bodyPart, 'XIAOJI-LOCK-1:CIPHERTEXT');
-    expect(bodyPart, isNot(contains('敏感明文')));
+    // 解锁：密文 → 明文。旧密文版本必须一起解密，预览不再出现符号。
+    await store.saveNote(plain.copyWith(body: '第三版'));
+    final List<NoteVersion> plainVersions = await store.listVersions(plain.id);
+    expect(plainVersions, hasLength(1));
+    for (final NoteVersion version in plainVersions) {
+      final String raw = await store.readVersion(version);
+      expect(raw, isNot(contains('XIAOJI-LOCK-1:')));
+      expect(raw, isNot(contains('locked: true')));
+      final Note? preview = await store.readVersionPlain(version);
+      expect(preview, isNotNull);
+      expect(preview!.body, '第一版');
+    }
   });
 
-  test('purgePlaintextVersions 清掉遗留明文快照，保留密文版本', () async {
+  test('syncVersionsLockState 加密锁定笔记遗留的明文版本，保留密文版本', () async {
+    _mockCipherChannel();
     final NoteStore store = await _createStore();
     final Note locked = Note(
       id: 'n8',
@@ -209,13 +231,131 @@ void main() {
       locked.copyWith(body: '${Note.lockEnvelopePrefix}BBB').encode(),
     );
 
-    final int removed = await store.purgePlaintextVersions(locked.id);
-    expect(removed, 1);
-    final List<NoteVersion> left = await store.listVersions(locked.id);
-    expect(left, hasLength(1));
+    final int converted = await store.syncVersionsLockState(
+      locked.id,
+      locked: true,
+    );
+    expect(converted, 1);
+    final List<NoteVersion> all = await store.listVersions(locked.id);
+    expect(all, hasLength(2), reason: '明文版本应被加密而不是删除');
+    final String plainRaw = await store.readVersion(
+      all.firstWhere((NoteVersion v) => v.time == base),
+    );
+    expect(plainRaw, contains('XIAOJI-LOCK-1:${_enc('旧明文内容')}'));
+    expect(plainRaw, isNot(contains('旧明文内容')));
     expect(
-      await store.readVersion(left.single),
+      await store.readVersion(
+        all.firstWhere((NoteVersion v) => v.time != base),
+      ),
       contains('XIAOJI-LOCK-1:BBB'),
     );
+  });
+
+  test('readVersionPlain 解不开的密文版本返回 null', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    const MethodChannel channel = MethodChannel('xiaoji/native');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (MethodCall call) async {
+      if (call.method == 'openText') {
+        throw PlatformException(code: 'open_failed');
+      }
+      return null;
+    });
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null);
+    });
+
+    final NoteStore store = await _createStore();
+    final Note locked = Note(
+      id: 'n9',
+      created: base,
+      updated: base,
+      locked: true,
+      body: '${Note.lockEnvelopePrefix}BAD',
+    );
+    await store.saveNote(locked);
+    final Directory dir = store.versionDirectoryOf(locked.id);
+    await dir.create(recursive: true);
+    final File file = File('${dir.path}/20261108-090000-000.md');
+    await file.writeAsString(locked.encode());
+    final NoteVersion version = (await store.listVersions(locked.id)).single;
+    expect(await store.readVersionPlain(version), isNull);
+  });
+
+  test('解锁状态恢复旧密文版本：解密写入且不会把笔记重新锁上', () async {
+    _mockCipherChannel();
+    final NoteStore store = await _createStore();
+    final Note current = Note(
+      id: 'n10',
+      created: base,
+      updated: base,
+      body: '当前内容',
+    );
+    await store.saveNote(current);
+    // 手工放一条「锁定时留下的密文版本」。
+    final Directory dir = store.versionDirectoryOf(current.id);
+    await dir.create(recursive: true);
+    await File('${dir.path}/20261108-090000-000.md').writeAsString(
+      Note(
+        id: 'n10',
+        created: base,
+        updated: base,
+        locked: true,
+        title: '旧标题',
+        body: '${Note.lockEnvelopePrefix}${_enc('旧内容')}',
+      ).encode(),
+    );
+    final NoteVersion version = (await store.listVersions(current.id)).single;
+
+    final Note? restored = await store.restoreVersion(current, version);
+    expect(restored, isNotNull);
+    expect(restored!.locked, isFalse, reason: '未锁定笔记恢复旧版本不能重新锁上');
+    expect(restored.body, '旧内容');
+    final String onDisk = await File(store.pathFor(current)).readAsString();
+    expect(onDisk, isNot(contains('XIAOJI-LOCK-1:')));
+    expect(onDisk, contains('旧内容'));
+    // 恢复后版本目录也统一成明文状态。
+    for (final NoteVersion v in await store.listVersions(current.id)) {
+      expect(await store.readVersion(v), isNot(contains('XIAOJI-LOCK-1:')));
+    }
+  });
+
+  test('锁定状态恢复旧明文版本：继续保持锁定并加密写入', () async {
+    _mockCipherChannel();
+    final NoteStore store = await _createStore();
+    final Note current = Note(
+      id: 'n11',
+      created: base,
+      updated: base,
+      locked: true,
+      title: '当前标题',
+      body: '${Note.lockEnvelopePrefix}${_enc('当前内容')}',
+    );
+    await store.saveNote(current);
+    // 手工放一条旧版本遗留的明文版本。
+    final Directory dir = store.versionDirectoryOf(current.id);
+    await dir.create(recursive: true);
+    await File('${dir.path}/20261108-090000-000.md').writeAsString(
+      Note(id: 'n11', created: base, updated: base, body: '旧明文').encode(),
+    );
+    final NoteVersion version = (await store.listVersions(current.id)).single;
+
+    final Note? restored = await store.restoreVersion(
+      current.copyWith(body: '当前内容'),
+      version,
+    );
+    expect(restored, isNotNull);
+    expect(restored!.locked, isTrue);
+    expect(restored.body, '旧明文');
+    final String onDisk = await File(store.pathFor(current)).readAsString();
+    expect(onDisk, contains('locked: true'));
+    expect(onDisk, contains('XIAOJI-LOCK-1:${_enc('旧明文')}'));
+    // 遗留明文版本也被加密，磁盘上不再有明文快照。
+    for (final NoteVersion v in await store.listVersions(current.id)) {
+      final String raw = await store.readVersion(v);
+      expect(raw, contains('XIAOJI-LOCK-1:'));
+      expect(raw, isNot(contains('旧明文')));
+    }
   });
 }

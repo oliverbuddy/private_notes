@@ -1,6 +1,8 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:xiaoji/data/note_repository.dart';
 import 'package:xiaoji/data/note_store.dart';
@@ -121,5 +123,96 @@ void main() {
     expect(back, contains('# '));
     expect(back, contains('[ ]'));
     expect(back, contains('> '));
+  });
+
+  testWidgets('历史版本预览：密文快照解密成明文，不再提示无法预览', (
+    WidgetTester tester,
+  ) async {
+    const MethodChannel channel = MethodChannel('xiaoji/native');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (MethodCall call) async {
+      if (call.method == 'openText') {
+        final String payload = call.arguments['payload'] as String;
+        return utf8.decode(base64Decode(payload));
+      }
+      return null;
+    });
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null);
+    });
+
+    final NoteRepository repository =
+        await _repository(tester, 'xiaoji_probe_version_');
+    const String noteId = 'probe';
+    await tester.runAsync(() async {
+      final Directory dir = repository.store.versionDirectoryOf(noteId);
+      await dir.create(recursive: true);
+      await File('${dir.path}/20261210-090000-000.md').writeAsString(
+        Note(
+          id: noteId,
+          created: DateTime(2026, 12, 10, 8),
+          updated: DateTime(2026, 12, 10, 8),
+          locked: true,
+          title: '旧标题',
+          body: 'XIAOJI-LOCK-1:${base64Encode(utf8.encode('旧版本内容'))}',
+        ).encode(),
+      );
+    });
+
+    // 锁定笔记已通过身份验证打开：历史版本应该能解密预览。
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: NewEditorPage(
+          repository: repository,
+          note: Note(
+            id: noteId,
+            created: DateTime(2026, 12, 10, 9),
+            updated: DateTime(2026, 12, 10, 9),
+            locked: true,
+            title: '旧标题',
+            body: '当前正文',
+          ),
+        ),
+      ),
+    );
+    await _pumpFrames(tester);
+
+    await tester.tap(find.byTooltip('更多'));
+    await _pumpFrames(tester, frames: 8);
+    await tester.tap(find.text('历史版本'));
+    // 列历史版本是真实文件 IO：交替 runAsync 与 pump 等列表出现。
+    for (var i = 0;
+        i < 60 && find.byIcon(Icons.chevron_right_rounded).evaluate().isEmpty;
+        i++) {
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      });
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    await _pumpFrames(tester, frames: 10);
+    await tester.tap(find.text('12月10日 09:00').last);
+    await _pumpFrames(tester, frames: 10);
+    // 读取并解密版本是真实文件 IO：交替 runAsync 与 pump 等预览出现。
+    for (var i = 0; i < 60; i++) {
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      });
+      await tester.pump(const Duration(milliseconds: 50));
+      if (find
+          .textContaining('旧版本内容', findRichText: true)
+          .evaluate()
+          .isNotEmpty) {
+        break;
+      }
+    }
+    expect(find.textContaining('无法预览'), findsNothing);
+    expect(find.textContaining('这个版本无法读取'), findsNothing);
+    expect(
+      find.textContaining('旧版本内容', findRichText: true),
+      findsOneWidget,
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 }

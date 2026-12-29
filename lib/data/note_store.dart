@@ -222,28 +222,22 @@ class NoteStore {
     final Note toWrite = await prepareNoteForDisk(note);
     final target = File(pathFor(toWrite));
     await target.parent.create(recursive: true);
-    // 明文 → 密文（锁定）：磁盘上旧的历史版本全是明文，必须一起清掉，
-    // 否则「锁定后正文加密」的承诺被 versions/ 里的旧稿绕过。
-    bool lockingFromPlaintext = false;
-    if (toWrite.locked && await target.exists()) {
+    // 先记下覆盖前磁盘上的锁定状态：用于判断这次保存是否发生了
+    // 明文 ↔ 密文切换（锁定 / 取消锁定）。
+    bool? previousLocked;
+    if (await target.exists()) {
       try {
         final Note? old = Note.decode(
           await target.readAsString(),
           fallbackId: toWrite.id,
         );
-        if (old != null && !old.locked) {
-          lockingFromPlaintext = true;
-          final Directory versions = versionDirectoryOf(toWrite.id);
-          if (await versions.exists()) {
-            await versions.delete(recursive: true);
-          }
-        }
+        previousLocked = old?.locked;
       } catch (_) {
         // 旧文件读不出（损坏等）：按正常覆盖走，不阻断保存。
       }
     }
     // 覆盖前给旧内容留一版：版本是「保存前的原始字节」，锁定笔记即密文。
-    if (keepHistory && !lockingFromPlaintext && await target.exists()) {
+    if (keepHistory && await target.exists()) {
       try {
         await _snapshotBeforeOverwrite(
           noteId: toWrite.id,
@@ -253,6 +247,27 @@ class NoteStore {
       } catch (error) {
         // 历史版本只是保险，写失败绝不能拦住正文保存。
         debugPrint('写入历史版本失败（不影响保存）：$error');
+      }
+    }
+    // 锁定状态切换：把该笔记已有的历史版本统一成新状态 ——
+    // 锁定后磁盘上不能残留明文旧稿；解锁后旧版本也不能还是密文
+    // （否则历史版本预览会显示成一串密文符号）。
+    if (previousLocked != null && previousLocked != toWrite.locked) {
+      try {
+        await syncVersionsLockState(toWrite.id, locked: toWrite.locked);
+      } catch (error) {
+        // 转换失败时锁定场景宁可丢弃历史版本，也不能留明文。
+        if (toWrite.locked) {
+          try {
+            final Directory versions = versionDirectoryOf(toWrite.id);
+            if (await versions.exists()) {
+              await versions.delete(recursive: true);
+            }
+          } catch (_) {
+            // 删不掉时交给启动维护继续清理。
+          }
+        }
+        debugPrint('转换历史版本锁定状态失败（不影响保存）：$error');
       }
     }
     // 临时文件名带序号：同一条笔记可能有两笔保存同时在飞（例如防抖保存
@@ -406,13 +421,27 @@ class NoteStore {
 
   /// 恢复到某个版本。
   ///
-  /// 恢复前强制把当前内容留一版（可撤销）；锁定笔记会继续保持锁定，
-  /// 明文版本会被重新加密后落盘。
+  /// 恢复前强制把当前内容留一版（可撤销）。恢复后的锁定状态跟随
+  /// **当前笔记**：锁定笔记继续保持锁定（旧明文版本会重新加密）；
+  /// 未锁定笔记保持未锁定（旧密文版本会先解密，解不开则拒绝恢复，
+  /// 绝不把密文写进明文笔记）。
   Future<Note?> restoreVersion(Note current, NoteVersion version) async {
     final String raw = await version.file.readAsString();
     final Note? restored = Note.decode(raw, fallbackId: current.id);
     if (restored == null) {
       return null;
+    }
+    final bool locked = current.locked;
+    String body = restored.body;
+    if (!locked && body.startsWith(Note.lockEnvelopePrefix)) {
+      try {
+        body = await _security.openText(
+          body.substring(Note.lockEnvelopePrefix.length),
+        );
+      } catch (_) {
+        // 解不开的密文版本不能写进未锁定笔记（会变成乱码）。
+        return null;
+      }
     }
     final File target = File(pathFor(current));
     if (await target.exists()) {
@@ -429,15 +458,22 @@ class NoteStore {
     }
     final Note toWrite = restored.copyWith(
       id: current.id,
-      // 当前是锁定笔记、或这一版本身是密文：恢复后继续保持锁定。
-      locked: current.locked || restored.locked,
+      locked: locked,
       // 旧快照可能是「编辑丢标题」时期留下的：沿用当前标题，
-      // 否则恢复后列表会退回「已锁定」。
-      title: restored.title.isEmpty ? current.title : restored.title,
-      body: restored.body,
+      // 否则恢复后列表会退回「已锁定」；未锁定笔记不留标题副本。
+      title: locked
+          ? (restored.title.isEmpty ? current.title : restored.title)
+          : '',
+      body: body,
     );
     await saveNote(toWrite, keepHistory: false);
-    if (toWrite.locked) {
+    // 把历史版本统一成当前锁定状态（兼容旧版本遗留的混合状态）。
+    try {
+      await syncVersionsLockState(current.id, locked: locked);
+    } catch (_) {
+      // 版本转换失败不影响本次恢复结果。
+    }
+    if (locked) {
       try {
         // 编辑器需要明文；密文版本在这里解密，明文版本直接返回。
         final String plain = await readNoteBody(toWrite);
@@ -1025,16 +1061,23 @@ class NoteStore {
     return result;
   }
 
-  /// 清理某条锁定笔记历史版本里残留的旧明文快照（旧版本锁定时留下的）。
+  /// 把某条笔记已有的历史版本统一成当前锁定状态。
   ///
-  /// 密文版本保留；明文版本直接删除。返回删除数量。
-  Future<int> purgePlaintextVersions(String noteId) async {
+  /// - 锁定笔记：明文版本加密成 `XIAOJI-LOCK-1:` 信封（加密失败的版本
+  ///   直接删除，绝不在锁定笔记名下留明文）；
+  /// - 未锁定笔记：密文版本解密回明文（解密失败保留原样，预览/恢复
+  ///   会给出提示而不是显示乱码）。
+  ///
+  /// 返回发生转换的版本数量。锁定状态切换（锁定 / 取消锁定）时由
+  /// [saveNote] 调用，启动维护也会兜底清理旧版本遗留的混合状态。
+  Future<int> syncVersionsLockState(String noteId, {required bool locked}) async {
     final Directory directory = versionDirectoryOf(noteId);
     if (!await directory.exists()) {
       return 0;
     }
-    var removed = 0;
-    await for (final FileSystemEntity entity in directory.list()) {
+    var converted = 0;
+    final List<FileSystemEntity> entities = await directory.list().toList();
+    for (final FileSystemEntity entity in entities) {
       if (entity is! File ||
           !entity.path.toLowerCase().endsWith('.md') ||
           entity.path.endsWith('.tmp')) {
@@ -1045,16 +1088,76 @@ class NoteStore {
           await entity.readAsString(),
           fallbackId: noteId,
         );
-        if (version != null && version.locked) {
+        if (version == null) {
           continue;
         }
-        await entity.delete();
-        removed += 1;
+        final bool isCipher = version.body.startsWith(Note.lockEnvelopePrefix);
+        if (version.locked == locked && locked == isCipher) {
+          continue;
+        }
+        final Note next;
+        if (locked) {
+          if (isCipher) {
+            next = version.copyWith(locked: true);
+          } else {
+            final String sealed = await _security.sealText(version.body);
+            next = version.copyWith(
+              locked: true,
+              body: '${Note.lockEnvelopePrefix}$sealed',
+            );
+          }
+        } else {
+          if (!isCipher) {
+            next = version.copyWith(locked: false, title: '');
+          } else {
+            final String plain = await _security.openText(
+              version.body.substring(Note.lockEnvelopePrefix.length),
+            );
+            next = version.copyWith(locked: false, title: '', body: plain);
+          }
+        }
+        final File tmp = File('${entity.path}.${_tmpSeq++}.tmp');
+        await tmp.writeAsString(next.encode(), flush: true);
+        await tmp.rename(entity.path);
+        converted += 1;
       } catch (_) {
-        // 单个坏版本删不掉不影响其余文件。
+        // 锁定场景下转不了密的版本必须删掉，不能留明文。
+        if (locked) {
+          try {
+            await entity.delete();
+          } catch (_) {
+            // 删不掉交给启动维护继续处理。
+          }
+        }
       }
     }
-    return removed;
+    return converted;
+  }
+
+  /// 读取历史版本并还原成可直接预览的明文。
+  ///
+  /// 锁定时留下的密文快照会在这里解密；解不开（密钥失效 / 文件损坏）
+  /// 返回 null，由界面提示「无法读取」，绝不把密文当正文渲染成乱码。
+  Future<Note?> readVersionPlain(NoteVersion version) async {
+    final String noteId = p.basename(version.file.parent.path);
+    final Note? decoded = Note.decode(
+      await version.file.readAsString(),
+      fallbackId: noteId,
+    );
+    if (decoded == null) {
+      return null;
+    }
+    if (!decoded.body.startsWith(Note.lockEnvelopePrefix)) {
+      return decoded;
+    }
+    try {
+      final String plain = await _security.openText(
+        decoded.body.substring(Note.lockEnvelopePrefix.length),
+      );
+      return decoded.copyWith(body: plain, locked: false);
+    } catch (_) {
+      return null;
+    }
   }
 
   /// 写回锁定笔记的密文正文（保持 frontmatter 中的 locked: true）。

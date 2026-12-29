@@ -383,9 +383,10 @@ class NoteRepository extends ChangeNotifier {
         // 临时文件清理失败忽略，不影响笔记数据。
       }
       try {
-        // 旧版本锁定时会把明文旧稿留进 versions/，启动时清掉残留明文。
+        // 旧版本留下的混合状态：锁定笔记的历史版本里若还有明文旧稿，
+        // 启动维护时统一加密成密文；本来就是密文的版本不动。
         for (final Note note in _notes.where((Note note) => note.locked)) {
-          await _store.purgePlaintextVersions(note.id);
+          await _store.syncVersionsLockState(note.id, locked: true);
         }
       } catch (_) {
         // 清理失败不影响使用，下次再试。

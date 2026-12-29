@@ -1962,15 +1962,20 @@ class _NewEditorPageState extends State<NewEditorPage>
       context: context,
       builder: (BuildContext sheetContext) => _VersionHistorySheet(
         versions: versions,
-        locked: _currentNote.locked,
       ),
     );
     if (picked == null || !mounted) {
       return;
     }
-    final String raw = await store.readVersion(picked);
-    final Note? preview = Note.decode(raw, fallbackId: _currentNote.id);
+    // 历史版本可能是锁定时留下的密文快照：在这里解密成明文再预览。
+    // 能打开锁定笔记说明已经通过身份验证，详情页内预览旧版本不额外提权；
+    // 解不开时提示无法读取，绝不把密文当正文渲染成乱码。
+    final Note? preview = await store.readVersionPlain(picked);
     if (!mounted) {
+      return;
+    }
+    if (preview == null) {
+      _showHint('这个版本无法读取');
       return;
     }
     final bool? confirmed = await showXiaojiPanel<bool>(
@@ -1978,7 +1983,6 @@ class _NewEditorPageState extends State<NewEditorPage>
       builder: (BuildContext sheetContext) => _VersionPreviewSheet(
         note: preview,
         time: picked.time,
-        locked: _currentNote.locked,
       ),
     );
     if (confirmed != true || !mounted) {
@@ -5249,13 +5253,9 @@ class _CaretAwareScrollPosition extends ScrollPositionWithSingleContext {
 
 /// 历史版本列表：时间 + 体积，点一条进入预览。
 class _VersionHistorySheet extends StatelessWidget {
-  const _VersionHistorySheet({
-    required this.versions,
-    required this.locked,
-  });
+  const _VersionHistorySheet({required this.versions});
 
   final List<NoteVersion> versions;
-  final bool locked;
 
   @override
   Widget build(BuildContext context) {
@@ -5297,7 +5297,7 @@ class _VersionHistorySheet extends StatelessWidget {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    locked ? '锁定笔记的版本不可预览，但仍可恢复' : '恢复前会自动保留当前内容',
+                    '恢复前会自动保留当前内容',
                     style: TextStyle(
                       fontSize: AppFontSize.meta,
                       color: colors.tertiary,
@@ -5368,23 +5368,22 @@ class _VersionHistorySheet extends StatelessWidget {
   }
 }
 
-/// 历史版本预览：普通笔记用阅读态渲染，锁定笔记只给「无法预览」。
+/// 历史版本预览：传入的 [note] 已经由 [NoteStore.readVersionPlain]
+/// 解密成明文，统一用阅读态渲染。
 class _VersionPreviewSheet extends StatelessWidget {
   const _VersionPreviewSheet({
     required this.note,
     required this.time,
-    required this.locked,
   });
 
   final Note? note;
   final DateTime time;
-  final bool locked;
 
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
     final double maxHeight = MediaQuery.sizeOf(context).height * 0.75;
-    final List<String> blocks = (locked || note == null)
+    final List<String> blocks = note == null
         ? const <String>[]
         : note!.body.split(RegExp(r'\n{2,}'));
     return ConstrainedBox(
@@ -5421,11 +5420,11 @@ class _VersionPreviewSheet extends StatelessWidget {
                 ),
               ),
               Flexible(
-                child: locked || note == null
+                child: note == null
                     ? Padding(
                         padding: const EdgeInsets.all(AppSpace.lg),
                         child: Text(
-                          '这条笔记已锁定，历史版本无法预览。',
+                          '这个版本无法读取。',
                           style: TextStyle(
                             fontSize: AppFontSize.value,
                             height: 1.6,
