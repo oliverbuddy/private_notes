@@ -360,6 +360,22 @@ class NoteRepository extends ChangeNotifier {
 
   /// 防止「启动 + 回前台」短时间内并发跑维护（两个备份写同一目录）。
   bool _maintenanceRunning = false;
+  bool _backupActionRunning = false;
+
+  bool get backupBusy => _backupActionRunning || _maintenanceRunning || _externalBackupRunning;
+
+  // 系统选择器会触发 resumed；手动操作结束前不要并发启动维护和自动备份。
+  Future<void> runBackupAction(Future<void> Function() action) async {
+    if (backupBusy) return;
+    _backupActionRunning = true;
+    notifyListeners();
+    try {
+      await action();
+    } finally {
+      _backupActionRunning = false;
+      notifyListeners();
+    }
+  }
 
   /// 启动 / 回到前台时跑的后台维护：清理超期回收站、临时文件、自动备份。
   ///
@@ -367,10 +383,11 @@ class NoteRepository extends ChangeNotifier {
   /// 的创建/删除抢跑。自动备份按「距上次 ≥24 小时」判断（见
   /// [NoteStore.ensureAutoBackup]），所以回前台重复调用是幂等的。
   Future<void> runMaintenance() async {
-    if (_maintenanceRunning) {
+    if (backupBusy) {
       return;
     }
     _maintenanceRunning = true;
+    notifyListeners();
     try {
       try {
         await _store.purgeExpiredTrash();
@@ -382,14 +399,12 @@ class NoteRepository extends ChangeNotifier {
       } catch (_) {
         // 临时文件清理失败忽略，不影响笔记数据。
       }
-      try {
-        // 旧版本留下的混合状态：锁定笔记的历史版本里若还有明文旧稿，
-        // 启动维护时统一加密成密文；本来就是密文的版本不动。
-        for (final Note note in _notes.where((Note note) => note.locked)) {
+      for (final note in _notes.where((note) => note.locked)) {
+        try {
           await _store.syncVersionsLockState(note.id, locked: true);
+        } catch (_) {
+          // 保留原始历史，下次再试，不阻断其他笔记的处理。
         }
-      } catch (_) {
-        // 清理失败不影响使用，下次再试。
       }
       try {
         await _store.backup.ensureAutoBackup();
@@ -411,6 +426,7 @@ class NoteRepository extends ChangeNotifier {
       }
     } finally {
       _maintenanceRunning = false;
+      notifyListeners();
     }
   }
 
@@ -431,15 +447,29 @@ class NoteRepository extends ChangeNotifier {
   }
 
   /// 新增或更新。落盘成功后才更新内存，避免出现「界面有、磁盘没有」的假象。
-  Future<void> upsert(Note note, {bool keepHistory = true}) async {
+  Future<void> upsert(
+    Note note, {
+    bool keepHistory = true,
+    bool replaceBody = false,
+  }) async {
     // 未锁定的笔记不留明文标题副本：标题就是正文首行，多存一份反而
     // 会在正文修改后变成过期信息。
     final Note toSave = note.locked ? note : note.copyWith(title: '');
-    await _store.saveNote(toSave, keepHistory: keepHistory);
+    await _store.saveNote(toSave, keepHistory: keepHistory, replaceBody: replaceBody);
+    _publishNote(toSave);
+  }
+
+  Future<Note?> restoreVersion(Note current, NoteVersion version) async {
+    final restored = await _store.restoreVersion(current, version);
+    if (restored != null) _publishNote(restored);
+    return restored;
+  }
+
+  void _publishNote(Note toSave) {
     // 锁定笔记的明文只留在当前编辑页：列表/搜索拿到的永远是没有正文的
     // 副本，避免首页摘要或标签云把锁定内容带出来。
     final stored = toSave.locked ? toSave.copyWith(body: '') : toSave;
-    final index = _notes.indexWhere((item) => item.id == note.id);
+    final index = _notes.indexWhere((item) => item.id == stored.id);
     final next = <Note>[..._notes];
     if (index >= 0) {
       next[index] = stored;
@@ -469,7 +499,7 @@ class NoteRepository extends ChangeNotifier {
   /// 从回收站恢复并刷新列表。
   Future<Note?> restoreFromTrash(TrashedNote trashed) async {
     final note = await _store.restoreFromTrash(trashed);
-    await load();
+    if (note != null) await load();
     return note;
   }
 
@@ -621,6 +651,9 @@ class NoteRepository extends ChangeNotifier {
     if (next == _settings) {
       return;
     }
+    if (next.externalBackupUri != _settings.externalBackupUri) {
+      _lastExternalBackupError = null;
+    }
     _settings = next;
     notifyListeners();
     await _store.saveSettings(next);
@@ -630,28 +663,19 @@ class NoteRepository extends ChangeNotifier {
   ///
   /// 整库替换可能换回「同 id、同 updated 但正文不同」的旧版本，搜索索引
   /// 必须强制全量重建，不能按 updated 增量对账。
-  Future<(int, int)> restoreFromZip(Uint8List bytes) async {
-    final result = await _store.backup.restoreFromZip(bytes);
-    _clearFiltersAfterRestore();
-    await load(forceReindex: true);
-    return result;
-  }
+  Future<(int, int)> restoreFromZip(Uint8List bytes) async =>
+      _afterRestore(await _store.backup.restoreFromZip(bytes));
 
-  /// 从文件路径恢复（设置页主通道，原生流式解压，不占内存）。
-  Future<(int, int)> restoreFromZipFile(String path) async {
-    final result = await _store.backup.restoreFromZipFile(path);
-    _clearFiltersAfterRestore();
-    await load(forceReindex: true);
-    return result;
-  }
+  Future<(int, int)> restoreFromZipFile(String path) async =>
+      _afterRestore(await _store.backup.restoreFromZipFile(path));
 
-  /// 恢复备份后清掉主页的筛选与搜索词。
-  ///
-  /// 恢复是「回到备份时的状态」，停留在原来的标签筛选/搜索词上，用户
-  /// 只会看到其中几条，误以为其余笔记没有恢复。
-  void _clearFiltersAfterRestore() {
-    _activeTag = null;
-    _query = '';
-    _visibleCache = null;
+  Future<(int, int)> _afterRestore((int, int) result) async {
+    if (result.$1 > 0) {
+      _activeTag = null;
+      _query = '';
+      _visibleCache = null;
+      await load(forceReindex: true);
+    }
+    return result;
   }
 }

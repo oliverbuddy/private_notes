@@ -325,6 +325,8 @@ class _NewEditorPageState extends State<NewEditorPage>
       _CaretAwareScrollController();
 
   Timer? _saveDebounce;
+  Future<void>? _pendingSave;
+  bool _replacingNote = false;
   bool _disposed = false;
 
   /// 正在销毁：dispose 里会同步落盘，此时元素已 defunct，不能再 setState。
@@ -350,8 +352,8 @@ class _NewEditorPageState extends State<NewEditorPage>
   /// 单独记一份：dispose 时只有真的开过才需要恢复，避免影响普通笔记。
   bool _secureScreenApplied = false;
 
-  /// 本页在截屏保护持有者里的 key（按笔记 id 区分）。
-  late final String _secureKey = 'note:${widget.note.id}';
+  // 恢复历史时新旧路由短暂共存，旧页面销毁不能撤销新页面的截屏保护。
+  late final String _secureKey = 'note:${widget.note.id}:${identityHashCode(this)}';
 
   _NewEditorPageState() : _updated = DateTime.fromMillisecondsSinceEpoch(0);
 
@@ -920,7 +922,12 @@ class _NewEditorPageState extends State<NewEditorPage>
     if (_disposed || _discarded) {
       return;
     }
-    // 用小记方言序列化器（自带的不保真，见 xiaoji_markdown.dart 头注释）。
+    final previous = _pendingSave;
+    if (!_dirty) {
+      if (previous != null) await previous;
+      return;
+    }
+    // dispose 会紧接着释放文档，先取出这次提交的内容，再排队写盘。
     final md = serializeDocumentToXiaojiMarkdown(_document);
     // 内容没变就绝不落盘：dispose 里是无条件调用这里，「打开看一眼就退」
     // 也会走到——没有这个短路，updated 会被无端刷新（老 bug，M1 修过一次，
@@ -928,12 +935,8 @@ class _NewEditorPageState extends State<NewEditorPage>
     // 比较对象是「最近一次落盘内容」而不是打开时的 body：改回原样也必须
     // 落盘，否则磁盘上留着上一次改动（见 _lastSavedBody 注释）。
     // 没编辑过就直接返回：序列化器的格式规范化不该顶掉 updated。
-    if (!_dirty || md == _lastSavedBody) {
-      return;
-    }
-    final String previousSavedBody = _lastSavedBody;
     _dirty = false;
-    _lastSavedBody = md;
+    if (previous == null && md == _lastSavedBody) return;
     _updated = DateTime.now();
     if (mounted && !_disposing) {
       setState(() {});
@@ -952,17 +955,23 @@ class _NewEditorPageState extends State<NewEditorPage>
           : _currentNote.title,
       body: md,
     );
-    try {
-      await widget.repository.upsert(_currentNote);
-    } catch (error) {
-      // 写盘失败（磁盘满、权限等）时不能装作已保存：恢复 dirty 与
-      // 「上次落盘内容」，下一次防抖 / 退出会重试，并明确告诉用户。
-      _dirty = true;
-      _lastSavedBody = previousSavedBody;
-      if (mounted && !_disposing) {
-        _showHint('保存失败：$error');
+    final repository = widget.repository;
+    final note = _currentNote;
+    Future<void> persist() async {
+      if (previous != null) await previous;
+      try {
+        await repository.upsert(note, replaceBody: true);
+        _lastSavedBody = md;
+      } catch (error) {
+        _dirty = true;
+        if (mounted && !_disposing) _showHint('保存失败：$error');
       }
     }
+
+    final saving = persist();
+    _pendingSave = saving;
+    await saving;
+    if (identical(_pendingSave, saving)) _pendingSave = null;
   }
 
   // ---------------------------------------------------------------------------
@@ -1937,6 +1946,8 @@ class _NewEditorPageState extends State<NewEditorPage>
   }
 
   Future<void> _togglePin() async {
+    await _flushSave();
+    if (!mounted || _dirty || _discarded) return;
     _currentNote = await widget.repository.togglePin(_currentNote);
     if (mounted) {
       setState(() {});
@@ -1970,7 +1981,13 @@ class _NewEditorPageState extends State<NewEditorPage>
     // 历史版本可能是锁定时留下的密文快照：在这里解密成明文再预览。
     // 能打开锁定笔记说明已经通过身份验证，详情页内预览旧版本不额外提权；
     // 解不开时提示无法读取，绝不把密文当正文渲染成乱码。
-    final Note? preview = await store.readVersionPlain(picked);
+    final Note? preview;
+    try {
+      preview = await store.readVersionPlain(picked);
+    } on FileSystemException {
+      if (mounted) _showHint('这个版本已不可用，请重新选择');
+      return;
+    }
     if (!mounted) {
       return;
     }
@@ -1988,25 +2005,25 @@ class _NewEditorPageState extends State<NewEditorPage>
     if (confirmed != true || !mounted) {
       return;
     }
-    final Note? restored = await store.restoreVersion(_currentNote, picked);
-    if (restored == null || !mounted) {
-      _showHint('这个版本无法恢复');
-      return;
-    }
-    await widget.repository.upsert(restored);
-    if (!mounted) {
-      return;
-    }
-    // 整页重建：文档/选区/撤销栈全部按恢复后的内容重新初始化。
-    Navigator.of(context).pushReplacement(
-      MaterialPageRoute<void>(
-        builder: (BuildContext context) => NewEditorPage(
-          repository: widget.repository,
-          note: restored,
-          autoFocus: false,
+    await _replaceCurrentNote(() async {
+      final repository = widget.repository;
+      final restored = await repository.restoreVersion(_currentNote, picked);
+      if (!mounted) return;
+      if (restored == null) {
+        _showHint('这个版本无法恢复');
+        return;
+      }
+      _discarded = true;
+      Navigator.of(context).pushReplacement(
+        PageRouteBuilder<void>(
+          transitionDuration: Duration.zero,
+          pageBuilder: (_, __, ___) => NewEditorPage(
+            repository: repository,
+            note: restored,
+          ),
         ),
-      ),
-    );
+      );
+    });
   }
 
   /// 单篇锁定：开启后正文以密文落盘，每次打开都要先验证身份。
@@ -2023,9 +2040,6 @@ class _NewEditorPageState extends State<NewEditorPage>
         return;
       }
       await _applyLock(false);
-      if (mounted) {
-        _showHint('已取消锁定');
-      }
       return;
     }
     final bool? confirmed = await showXiaojiConfirmSheet(
@@ -2044,9 +2058,6 @@ class _NewEditorPageState extends State<NewEditorPage>
       return;
     }
     await _applyLock(true);
-    if (mounted) {
-      _showHint('已锁定，正文已加密保存');
-    }
   }
 
   /// 确保至少有一种可用的身份验证方式（系统凭证或应用 PIN）。
@@ -2086,21 +2097,22 @@ class _NewEditorPageState extends State<NewEditorPage>
     // 必须等这一笔写完再写锁定态：两笔保存同时落在同一条路径上，
     // 后写的那笔可能把「已加密」覆盖回明文（或反之）。
     await _flushSave();
-    if (_discarded) {
-      return;
-    }
-    _currentNote = _currentNote.copyWith(
+    if (!mounted || _discarded || _dirty) return;
+    final next = _currentNote.copyWith(
       locked: locked,
-      // 锁定时把正文首行留成明文标题（列表靠它认出是哪条）；解锁后
-      // 正文本身已明文，标题副本清掉。
       title: locked ? Note.deriveLockedTitle(_currentNote.body) : '',
       updated: DateTime.now(),
     );
-    await widget.repository.upsert(_currentNote);
-    if (mounted) {
-      setState(() {});
+    try {
+      await widget.repository.upsert(next);
+    } catch (_) {
+      if (mounted) _showHint(locked ? '锁定失败，已保留原稿' : '取消锁定失败');
+      return;
     }
+    if (!mounted) return;
+    setState(() => _currentNote = next);
     _applySecureScreen();
+    _showHint(locked ? '已锁定，正文已加密保存' : '已取消锁定');
   }
 
   /// 锁定笔记打开期间开启 FLAG_SECURE，退出/取消锁定时恢复。
@@ -2243,17 +2255,9 @@ class _NewEditorPageState extends State<NewEditorPage>
     if (result == null || !mounted) {
       return;
     }
-    _currentNote = Note(
-      id: _currentNote.id,
-      created: _currentNote.created,
-      updated: _currentNote.updated,
-      tags: Note.parseTags(result),
-      pinned: _currentNote.pinned,
-      locked: _currentNote.locked,
-      // 锁定笔记的明文标题是 frontmatter 里的元信息，改标签时不能顺手丢。
-      title: _currentNote.title,
-      body: _currentNote.body,
-    );
+    await _flushSave();
+    if (!mounted || _dirty || _discarded) return;
+    _currentNote = _currentNote.copyWith(tags: Note.parseTags(result));
     await widget.repository.upsert(_currentNote);
     // 左下角标签栏读的是 _currentNote，弹层关闭后要立刻反映新的标签。
     if (mounted) {
@@ -2569,13 +2573,27 @@ class _NewEditorPageState extends State<NewEditorPage>
     if (confirmed != true || !mounted) {
       return;
     }
-    // 先停掉防抖，再删；删除成功后标记 _discarded，dispose 就不会把
-    // 刚删掉的正文写回去（否则笔记会「删了又回来」）。
+    await _replaceCurrentNote(() async {
+      await widget.repository.remove(_currentNote);
+      _discarded = true;
+      if (mounted) Navigator.of(context).pop();
+    });
+  }
+
+  // 恢复和删除都要让最后一笔编辑进入历史或回收站，旧编辑器不能再写回。
+  Future<void> _replaceCurrentNote(Future<void> Function() replace) async {
+    if (_replacingNote || _discarded) return;
+    setState(() => _replacingNote = true);
+    _editorFocus.unfocus();
     _saveDebounce?.cancel();
-    await widget.repository.remove(_currentNote);
-    _discarded = true;
-    if (mounted) {
-      Navigator.of(context).pop();
+    try {
+      await _flushSave();
+      if (!mounted || _dirty) return;
+      await replace();
+    } catch (error) {
+      if (mounted) _showHint('操作失败：$error');
+    } finally {
+      if (mounted && !_discarded) setState(() => _replacingNote = false);
     }
   }
 
@@ -2939,6 +2957,15 @@ class _NewEditorPageState extends State<NewEditorPage>
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
+    if (_replacingNote) {
+      return PopScope(
+        canPop: false,
+        child: Scaffold(
+          backgroundColor: colors.page,
+          body: Center(child: CircularProgressIndicator(color: colors.accent)),
+        ),
+      );
+    }
     // 输入法高度必须从 Scaffold 之外读。
     //
     // resizeToAvoidBottomInset: true 时，Scaffold 会给 body 的 MediaQuery

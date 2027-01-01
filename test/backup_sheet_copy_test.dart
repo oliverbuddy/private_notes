@@ -46,6 +46,31 @@ void main() {
     expect(picked?.encrypt, isTrue);
   });
 
+  testWidgets('小屏输入备份口令时，键盘上方可滚动到确认按钮', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 568);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetViewInsets);
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light(),
+      home: Builder(builder: (context) => Scaffold(
+        body: TextButton(
+          onPressed: () => showBackupPasswordSheet(context, creating: true),
+          child: const Text('设置'),
+        ),
+      )),
+    ));
+    await tester.tap(find.text('设置'));
+    await tester.pumpAndSettle();
+    tester.view.viewInsets = const FakeViewPadding(bottom: 320);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await tester.ensureVisible(find.text('确定'));
+    await tester.pumpAndSettle();
+    expect(tester.getBottomLeft(find.text('确定')).dy, lessThanOrEqualTo(248));
+  });
+
   testWidgets('恢复弹层：每份备份显示体积，顶部给出总占用', (
     WidgetTester tester,
   ) async {

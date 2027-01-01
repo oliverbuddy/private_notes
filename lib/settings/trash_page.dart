@@ -82,7 +82,11 @@ class _TrashPageState extends State<TrashPage> {
     }
     showSnack(
       context,
-      message: restored == null ? '恢复失败：文件已损坏' : '已恢复这条小记',
+      message: restored != null
+          ? '已恢复这条小记'
+          : widget.repository.notes.any((note) => note.id == entry.id)
+              ? '笔记已存在，未覆盖。旧稿仍在回收站。'
+              : '恢复失败：文件已损坏',
     );
     await _reload();
   }

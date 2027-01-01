@@ -39,7 +39,8 @@ Future<BackupExportOptions?> showBackupExportOptionsSheet(
           lockedCount: lockedCount,
           includeLocked: includeLocked,
           encrypt: encrypt,
-          onIncludeLocked: (bool value) => setState(() => includeLocked = value),
+          onIncludeLocked: (bool value) =>
+              setState(() => includeLocked = value),
           onEncrypt: (bool value) => setState(() => encrypt = value),
           onContinue: () => Navigator.of(sheetContext).pop(
             BackupExportOptions(includeLocked: includeLocked, encrypt: encrypt),
@@ -88,12 +89,18 @@ class _ExportOptionsBody extends StatelessWidget {
                 style: AppText.sheetTitle.copyWith(color: colors.text)),
             const SizedBox(height: 12),
             if (lockedCount > 0) ...<Widget>[
-              _option(context, '不含锁定笔记（默认）', false, includeLocked,
-                  onIncludeLocked),
-              _option(context, '含锁定笔记（明文）', true, includeLocked,
-                  onIncludeLocked),
+              Text('锁定笔记 · $lockedCount 篇',
+                  style: AppText.caption.copyWith(color: colors.secondary)),
+              const SizedBox(height: 6),
+              _option(
+                  context, '不含锁定笔记（默认）', false, includeLocked, onIncludeLocked),
+              _option(
+                  context, '含锁定笔记（明文）', true, includeLocked, onIncludeLocked),
               const SizedBox(height: 12),
             ],
+            Text('备份文件格式',
+                style: AppText.caption.copyWith(color: colors.secondary)),
+            const SizedBox(height: 6),
             _option(context, '明文 zip', false, encrypt, onEncrypt),
             _option(context, '口令加密', true, encrypt, onEncrypt),
             const SizedBox(height: 16),
@@ -109,8 +116,8 @@ class _ExportOptionsBody extends StatelessWidget {
     );
   }
 
-  Widget _option(BuildContext context, String label, bool value, bool groupValue,
-      ValueChanged<bool> onChanged) {
+  Widget _option(BuildContext context, String label, bool value,
+      bool groupValue, ValueChanged<bool> onChanged) {
     final bool checked = groupValue == value;
     // 整行卡片 + 0.5 描边：选中项用主色浅底和主色描边，
     // 和设置页分组卡片是同一套「浮起来一层」的语言，不再是裸 Radio 行。
@@ -223,46 +230,46 @@ Future<String?> showRestoreSourceMenu(
                   style: AppText.sheetTitle.copyWith(color: colors.text),
                 ),
               ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 20, 12),
-              child: Text(
-                '整库替换为备份里的笔记与附件；当前数据会先自动留一份快照。'
-                // 应用内备份会占手机存储：直接给出总占用，用户才知道
-                // 为什么「存储空间」里少了一截，也才知道有旧备份可清。
-                '${backups.isEmpty ? '' : '\n应用内 ${backups.length} 份 · 共 '
-                    '${storageSizeLabel(backups.fold<int>(0, (int sum, BackupEntry e) => sum + e.size))}'}',
-                style: TextStyle(
-                  fontSize: AppFontSize.meta,
-                  height: 1.6,
-                  color: colors.tertiary,
-                ),
-              ),
-            ),
-            if (backups.isEmpty)
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 20, 12),
+                padding: const EdgeInsets.fromLTRB(16, 4, 20, 12),
                 child: Text(
-                  '暂无应用内备份，可从文件选择一份 zip。',
+                  '整库替换为备份里的笔记与附件，恢复前会保留当前快照。'
+                  // 应用内备份会占手机存储：直接给出总占用，用户才知道
+                  // 为什么「存储空间」里少了一截，也才知道有旧备份可清。
+                  '${backups.isEmpty ? '' : '\n应用内 ${backups.length} 份 · 共 '
+                      '${storageSizeLabel(backups.fold<int>(0, (int sum, BackupEntry e) => sum + e.size))}'}',
                   style: TextStyle(
-                    fontSize: AppFontSize.label,
-                    height: 1.5,
-                    color: colors.secondary,
+                    fontSize: AppFontSize.meta,
+                    height: 1.6,
+                    color: colors.tertiary,
                   ),
                 ),
-              )
-            else
-              for (final BackupEntry entry in backups)
-                _BackupEntryRow(
-                  entry: entry,
-                  onTap: () => Navigator.of(sheetContext).pop(entry.path),
-                ),
-            _Hairline(colors: colors),
-            _ActionRow(
-              icon: Icons.folder_open_rounded,
-              label: '从 zip 文件选择…',
-              onTap: () =>
-                  Navigator.of(sheetContext).pop(pickBackupFileSentinel),
-            ),
+              ),
+              if (backups.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 20, 12),
+                  child: Text(
+                    '暂无应用内备份，可选择 ZIP 或加密备份（.xiaoji）。',
+                    style: TextStyle(
+                      fontSize: AppFontSize.label,
+                      height: 1.5,
+                      color: colors.secondary,
+                    ),
+                  ),
+                )
+              else
+                for (final BackupEntry entry in backups)
+                  _BackupEntryRow(
+                    entry: entry,
+                    onTap: () => Navigator.of(sheetContext).pop(entry.path),
+                  ),
+              _Hairline(colors: colors),
+              _ActionRow(
+                icon: Icons.folder_open_rounded,
+                label: '选择备份文件',
+                onTap: () =>
+                    Navigator.of(sheetContext).pop(pickBackupFileSentinel),
+              ),
               const SizedBox(height: 8),
             ],
           ),
@@ -360,7 +367,7 @@ class _BackupEntryRow extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
                   Text(
-                    formatListTime(entry.time),
+                    formatEditorTime(entry.time),
                     style: TextStyle(
                         fontSize: AppFontSize.summary, color: colors.text),
                   ),
@@ -447,83 +454,88 @@ class _BackupPasswordSheetState extends State<_BackupPasswordSheet> {
     return SafeArea(
       top: false,
       child: Padding(
-        padding: EdgeInsets.fromLTRB(16, 4, 16, 16 + keyboard),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Text(
-              widget.creating ? '设置备份口令' : '输入备份口令',
-              style: AppText.sheetTitle.copyWith(color: colors.text),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              widget.creating
-                  ? '备份包会用这个口令加密（AES-256）。口令不会存明文，'
-                      '忘记后这份备份将无法恢复。'
-                  : '这份备份是口令加密的，输入当时设置的口令。',
-              style: TextStyle(
-                fontSize: AppFontSize.meta,
-                height: 1.6,
-                color: colors.tertiary,
+        padding: EdgeInsets.only(bottom: keyboard),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Text(
+                widget.creating ? '设置备份口令' : '输入备份口令',
+                style: AppText.sheetTitle.copyWith(color: colors.text),
               ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _password,
-              autofocus: true,
-              obscureText: true,
-              textInputAction:
-                  widget.creating ? TextInputAction.next : TextInputAction.done,
-              onSubmitted: widget.creating ? null : (_) => _submit(),
-              style: TextStyle(fontSize: AppFontSize.body, color: colors.text),
-              decoration: appFieldDecoration(context, hintText: '备份口令'),
-            ),
-            if (widget.creating) ...<Widget>[
-              const SizedBox(height: 10),
+              const SizedBox(height: 6),
+              Text(
+                widget.creating
+                    ? '备份包会用这个口令加密（AES-256）。口令不会存明文，'
+                        '忘记后这份备份将无法恢复。'
+                    : '这份备份是口令加密的，输入当时设置的口令。',
+                style: TextStyle(
+                  fontSize: AppFontSize.meta,
+                  height: 1.6,
+                  color: colors.tertiary,
+                ),
+              ),
+              const SizedBox(height: 12),
               TextField(
-                controller: _confirm,
+                controller: _password,
+                autofocus: true,
                 obscureText: true,
-                textInputAction: TextInputAction.done,
-                onSubmitted: (_) => _submit(),
+                textInputAction: widget.creating
+                    ? TextInputAction.next
+                    : TextInputAction.done,
+                onSubmitted: widget.creating ? null : (_) => _submit(),
                 style:
                     TextStyle(fontSize: AppFontSize.body, color: colors.text),
-                decoration: appFieldDecoration(context, hintText: '再次输入口令'),
+                decoration: appFieldDecoration(context, hintText: '备份口令'),
               ),
-            ],
-            if (_error != null) ...<Widget>[
-              const SizedBox(height: 8),
-              Text(
-                _error!,
-                style: TextStyle(
-                  fontSize: AppFontSize.caption,
-                  color: colors.danger,
+              if (widget.creating) ...<Widget>[
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _confirm,
+                  obscureText: true,
+                  textInputAction: TextInputAction.done,
+                  onSubmitted: (_) => _submit(),
+                  style:
+                      TextStyle(fontSize: AppFontSize.body, color: colors.text),
+                  decoration: appFieldDecoration(context, hintText: '再次输入口令'),
                 ),
-              ),
-            ],
-            const SizedBox(height: 16),
-            Row(
-              children: <Widget>[
-                Expanded(
-                  child: AppSheetButton(
-                    label: '取消',
-                    background: colors.surface2,
-                    foreground: colors.secondary,
-                    onTap: () => Navigator.of(context).pop(),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: AppSheetButton(
-                    label: widget.creating ? '确定' : '解密',
-                    background: colors.surface2,
-                    foreground: colors.accent,
-                    onTap: _submit,
+              ],
+              if (_error != null) ...<Widget>[
+                const SizedBox(height: 8),
+                Text(
+                  _error!,
+                  style: TextStyle(
+                    fontSize: AppFontSize.caption,
+                    color: colors.danger,
                   ),
                 ),
               ],
-            ),
-          ],
+              const SizedBox(height: 16),
+              Row(
+                children: <Widget>[
+                  Expanded(
+                    child: AppSheetButton(
+                      label: '取消',
+                      background: colors.surface2,
+                      foreground: colors.secondary,
+                      onTap: () => Navigator.of(context).pop(),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: AppSheetButton(
+                      label: widget.creating ? '确定' : '解密',
+                      background: colors.surface2,
+                      foreground: colors.accent,
+                      onTap: _submit,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );

@@ -100,6 +100,17 @@ void main() {
     expect(summary.label, '1 篇 · 1 个附件');
   });
 
+  test('旧包摘要：Markdown 附件不能重复算成笔记', () async {
+    final body = utf8.encode(note('a').encode());
+    final archive = Archive()
+      ..addFile(ArchiveFile('a.md', body.length, body))
+      ..addFile(ArchiveFile('assets/a/1.md', 1, <int>[65]));
+    final file = File('${tempDir.path}/legacy.zip');
+    await file.writeAsBytes(ZipEncoder().encode(archive));
+    final summary = await store.backup.inspectBackupFile(file.path);
+    expect(summary.label, '1 篇 · 1 个附件');
+  });
+
   test('导出 manifest：加密标记与真实条目数一致', () async {
     await seed();
     // 内存版导出的 manifest 计数以真正写进包的条目为准。
@@ -122,6 +133,35 @@ void main() {
     expect(decoded['encrypted'], isTrue);
     expect(decoded['noteCount'], 2, reason: '以真实打包条目为准，不信调用方预估');
     expect(decoded['assetCount'], 1);
+  });
+
+  test('加密导出取消与自动备份完成后，都清理两份临时文件', () async {
+    final dispatched = <String>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(const MethodChannel('xiaoji/native'), (call) async {
+      final args = call.arguments;
+      switch (call.method) {
+        case 'zipTree':
+          await File(args['targetPath'] as String).writeAsString('zip');
+        case 'encryptFile':
+          await File(args['targetPath'] as String).writeAsString('sealed');
+        case 'saveFileToUser':
+        case 'writeToTree':
+          final file = File(args['sourcePath'] as String);
+          expect(await file.readAsString(), 'sealed');
+          expect(args['fileName'], endsWith('.xiaoji'));
+          dispatched.add(call.method);
+          return call.method == 'writeToTree' ? 'content://tree/test' : null;
+      }
+      return null;
+    });
+    await seed();
+    final tmp = Directory('${store.root.path}/tmp');
+    expect(await store.backup.exportToFile(includeLocked: false, password: 'sample'), isNull);
+    expect(await tmp.list().isEmpty, isTrue);
+    await store.backup.ensureExternalBackup(treeUri: 'content://tree/test', password: 'sample');
+    expect(await tmp.list().isEmpty, isTrue);
+    expect(dispatched, ['saveFileToUser', 'writeToTree']);
   });
 
   test('加密包按文件头识别，普通 zip 不受影响', () async {

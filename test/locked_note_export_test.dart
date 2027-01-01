@@ -34,7 +34,7 @@ void main() {
         case 'isDeviceSecure':
           return false;
         default:
-          return null;
+          throw MissingPluginException();
       }
     });
   }

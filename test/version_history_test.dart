@@ -251,6 +251,28 @@ void main() {
     );
   });
 
+  test('锁定时历史版本转换失败：取消锁定并保留原稿与历史', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    const channel = MethodChannel('xiaoji/native');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.arguments['text'] == '旧稿') {
+        throw PlatformException(code: 'seal_failed');
+      }
+      return 'sealed';
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final store = await _createStore();
+    final note = Note(id: 'history', created: base, updated: base, body: '当前稿');
+    await store.saveNote(note.copyWith(body: '旧稿'));
+    await store.saveNote(note);
+    await expectLater(store.saveNote(note.copyWith(locked: true)),
+        throwsA(isA<PlatformException>()));
+    expect((await store.loadNotes()).single.body, '当前稿');
+    final version = (await store.listVersions(note.id)).single;
+    expect((await store.readVersionPlain(version))!.body, '旧稿');
+  });
+
   test('readVersionPlain 解不开的密文版本返回 null', () async {
     TestWidgetsFlutterBinding.ensureInitialized();
     const MethodChannel channel = MethodChannel('xiaoji/native');
@@ -281,6 +303,10 @@ void main() {
     await file.writeAsString(locked.encode());
     final NoteVersion version = (await store.listVersions(locked.id)).single;
     expect(await store.readVersionPlain(version), isNull);
+    final current = locked.copyWith(body: '${Note.lockEnvelopePrefix}CURRENT');
+    await store.saveNote(current, keepHistory: false);
+    expect(await store.restoreVersion(current, version), isNull);
+    expect(await File(store.pathFor(current)).readAsString(), current.encode());
   });
 
   test('解锁状态恢复旧密文版本：解密写入且不会把笔记重新锁上', () async {

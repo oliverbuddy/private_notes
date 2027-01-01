@@ -359,28 +359,19 @@ internal class BackupBridge(private val activity: Activity) {
             var manifest: String? = null
             var notes = 0
             var assets = 0
-            ZipInputStream(zip.inputStream().buffered()).use { input ->
-                var entry: ZipEntry? = input.nextEntry
-                while (entry != null) {
+            // 只读中央目录和清单，打开确认弹层时不解压大附件。
+            ZipFile(zip).use { archive ->
+                for (entry in archive.entries()) {
                     val name = entry.name.replace('\\', '/')
-                    val lower = name.lowercase()
-                    if (name == "manifest.json") {
-                        // 不能用 entry.size 预判：deflate 条目在 ZipInputStream
-                        // 里读到 local header 时 size 常为 -1（真实长度写在
-                        // data descriptor 里），会把每份新备份都误判成无摘要。
-                        // 直接限量读取，超过上限视为异常包。
-                        manifest = readManifest(input)
-                    } else if (lower.endsWith(".md") &&
-                        !lower.endsWith(".tmp") &&
-                        !name.contains("..") &&
-                        !isExcludedArchivePath(name)
-                    ) {
-                        notes += 1
-                    } else if (name.startsWith("assets/")) {
-                        assets += 1
+                    if (entry.isDirectory || name.endsWith(".tmp") ||
+                        name.contains("..") || isExcludedArchivePath(name)
+                    ) continue
+                    when {
+                        name == "manifest.json" ->
+                            manifest = archive.getInputStream(entry).use { readManifest(it) }
+                        name.startsWith("assets/") -> assets++
+                        name.endsWith(".md", ignoreCase = true) -> notes++
                     }
-                    input.closeEntry()
-                    entry = input.nextEntry
                 }
             }
             result.success(
@@ -396,7 +387,7 @@ internal class BackupBridge(private val activity: Activity) {
     }
 
     /** 限量读取 manifest.json；超过 [MAX_MANIFEST_BYTES] 返回 null。 */
-    private fun readManifest(input: ZipInputStream): String? {
+    private fun readManifest(input: java.io.InputStream): String? {
         val out = java.io.ByteArrayOutputStream()
         val buffer = ByteArray(4096)
         while (true) {

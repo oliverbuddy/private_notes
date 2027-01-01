@@ -692,7 +692,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       message: '已移到「回收站」',
       action: SnackBarAction(
         label: '撤销',
-        onPressed: () => _repo.undoDelete(note.id),
+        onPressed: () async {
+          final restored = await _repo.undoDelete(note.id);
+          if (!restored && mounted) {
+            showSnack(context, message: '未撤销，现有笔记未改动，请查看回收站');
+          }
+        },
       ),
     );
   }

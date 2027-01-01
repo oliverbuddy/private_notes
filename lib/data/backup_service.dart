@@ -352,14 +352,11 @@ class BackupService {
   /// 不能为了腾地方先把那份备份删掉；空间不够就直接失败，什么都不动。
   Future<File> createPreRestoreSnapshot() async {
     final stamp = formatExportStamp(DateTime.now());
-    final file = await createBackupFile(
+    return createBackupFile(
       name: 'pre-restore-$stamp.zip',
       allowSpaceRotation: false,
       spaceAction: '生成恢复前快照',
     );
-    // 快照也保留固定份数：每次恢复都会产生一份，不清理同样会堆积。
-    await _prune(BackupKind.preRestore, BackupPolicy.preRestoreKeep);
-    return file;
   }
 
   /// 距上次备份超过 [BackupPolicy.autoInterval] 时生成一份自动备份。
@@ -425,45 +422,63 @@ class BackupService {
         now.difference(lastAt) < BackupPolicy.externalInterval) {
       return null;
     }
-    final bool encrypted = password != null && password.isNotEmpty;
-    // 文件名带秒：同一分钟内连点两次「立即导出」也不会撞名。
-    final String stamp =
-        '${formatExportStamp(now)}-${now.second.toString().padLeft(2, '0')}';
-    final String name = encrypted
-        ? 'xiaoji-$stamp$encryptedBackupExtension'
-        : 'xiaoji-$stamp.zip';
-    final File temp = await createTempExportFile('external-$stamp.zip');
-    File? cipherTemp;
-    try {
-      await buildExportZipToFile(temp.path, encrypt: encrypted);
-      String uploadPath = temp.path;
-      if (encrypted) {
-        cipherTemp = await createTempExportFile(
-            'external-$stamp$encryptedBackupExtension');
-        await encryptBackupFile(
-          sourcePath: temp.path,
-          targetPath: cipherTemp.path,
-          password: password,
-        );
-        uploadPath = cipherTemp.path;
-      }
-      await writeFileToTree(
+    final stamp = '${formatExportStamp(now)}-${now.second.toString().padLeft(2, '0')}';
+    await _writeExport(
+      'xiaoji-$stamp',
+      password: password,
+      save: (path, name) => writeFileToTree(
         treeUri: treeUri,
-        sourcePath: uploadPath,
+        sourcePath: path,
         fileName: name,
-        keepPrefix: 'xiaoji-',
         keep: keep,
+      ),
+    );
+    return now;
+  }
+
+  Future<String?> exportToFile({required bool includeLocked, String? password}) {
+    return _writeExport(
+      'xiaoji-export-${formatExportStamp(DateTime.now())}',
+      includeLocked: includeLocked,
+      password: password,
+      save: (path, name) => saveFileToUser(
+        sourcePath: path,
+        fileName: name,
+        mimeType: password == null ? null : 'application/octet-stream',
+      ),
+    );
+  }
+
+  // 手动导出和文件夹备份只有目的地不同，打包、口令加密和清理只做一遍。
+  Future<String?> _writeExport(
+    String baseName, {
+    bool includeLocked = false,
+    String? password,
+    required Future<String?> Function(String path, String name) save,
+  }) async {
+    final zip = await createTempExportFile('$baseName.zip');
+    final encrypted = File(p.setExtension(zip.path, encryptedBackupExtension));
+    try {
+      await buildExportZipToFile(
+        zip.path,
+        includeLocked: includeLocked,
+        encrypt: password != null,
       );
-      return now;
+      if (password == null) {
+        return await save(zip.path, p.basename(zip.path));
+      }
+      await encryptBackupFile(
+        sourcePath: zip.path,
+        targetPath: encrypted.path,
+        password: password,
+      );
+      return await save(encrypted.path, p.basename(encrypted.path));
     } finally {
-      // 临时 zip 是完整数据副本：写完必须删，失败也不能留。
-      for (final File tmp in <File>[temp, if (cipherTemp != null) cipherTemp]) {
+      for (final file in [zip, if (password != null) encrypted]) {
         try {
-          if (await tmp.exists()) {
-            await tmp.delete();
-          }
-        } catch (_) {
-          // 删不掉由 cleanTempDir 在下次启动时兜底。
+          if (await file.exists()) await file.delete();
+        } on FileSystemException {
+          // 残留文件由启动维护清理。
         }
       }
     }
@@ -556,21 +571,34 @@ class BackupService {
   /// 原生通道不可用（桌面/测试）时用 archive 包解出条目名，
   /// 语义与原生一致：manifest 优先，否则按 `.md` / `assets/` 计数。
   Future<BackupSummary> inspectBackupFile(String path) async {
-    try {
-      final Map<Object?, Object?>? raw = await inspectBackupZip(path);
-      if (raw != null) {
-        return BackupSummary.fromManifest(
-          raw['manifest'] as String?,
-          noteCount: (raw['noteCount'] as num?)?.toInt() ?? 0,
-          assetCount: (raw['assetCount'] as num?)?.toInt() ?? 0,
-        );
-      }
-    } on MissingPluginException {
-      // 桌面/测试环境：走内存版。
-    } catch (_) {
-      // 原生读取失败（文件损坏/权限）时同样尝试内存版，失败再抛出。
+    final raw = await inspectBackupZip(path);
+    if (raw == null) {
+      return _inspectBackupWithArchive(path);
     }
-    return _inspectBackupWithArchive(path);
+    return _checkedSummary(
+      raw['manifest'] as String?,
+      noteCount: (raw['noteCount'] as num?)?.toInt() ?? 0,
+      assetCount: (raw['assetCount'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  // 确认弹层和实际恢复都以文件为准，不能拿缺少笔记或附件的包替换整库。
+  BackupSummary _checkedSummary(
+    String? manifest, {
+    required int noteCount,
+    required int assetCount,
+  }) {
+    final summary = BackupSummary.fromManifest(
+      manifest,
+      noteCount: noteCount,
+      assetCount: assetCount,
+    );
+    if ((manifest != null && !summary.hasManifest) ||
+        summary.noteCount != noteCount ||
+        summary.assetCount != assetCount) {
+      throw const BackupCorruptException(1, reason: '备份清单与文件不符');
+    }
+    return summary;
   }
 
   Future<BackupSummary> _inspectBackupWithArchive(String path) async {
@@ -584,21 +612,18 @@ class BackupService {
         continue;
       }
       final String name = entry.name.replaceAll('\\', '/');
+      if (_skipRestoreEntry(name)) {
+        continue;
+      }
       if (name == 'manifest.json') {
         manifest = utf8.decode(entry.content as List<int>, allowMalformed: true);
-      } else if (name.toLowerCase().endsWith('.md') &&
-          !name.endsWith('.tmp') &&
-          // 与恢复口径保持一致：`trash/`、`versions/`、`export-*` 里的
-          // md 恢复时会被跳过，摘要里也不能算成「要恢复的笔记」，
-          // 否则旧包会显示「22 篇」却只回来 8 篇。
-          !name.contains('..') &&
-          !_isExcludedArchivePath(name)) {
-        notes += 1;
       } else if (name.startsWith('assets/')) {
         assets += 1;
+      } else if (name.toLowerCase().endsWith('.md')) {
+        notes += 1;
       }
     }
-    return BackupSummary.fromManifest(
+    return _checkedSummary(
       manifest,
       noteCount: notes,
       assetCount: assets,
@@ -780,45 +805,46 @@ class BackupService {
     return work;
   }
 
-  /// 从内存里的 zip 恢复（原生通道不可用时的兜底）。
-  ///
-  /// 先解到应用临时目录，再走与文件版相同的「校验 → 暂存 → 整体切换」流程。
-  Future<(int, int)> restoreFromZip(Uint8List bytes) async {
-    final Directory work = await _createRestoreWorkDir();
-    final Directory extracted = Directory(p.join(work.path, 'extracted'));
-    try {
-      await extracted.create(recursive: true);
-      final Archive archive = ZipDecoder().decodeBytes(bytes);
-      for (final ArchiveFile entry in archive.files) {
-        if (!entry.isFile) {
-          continue;
-        }
-        final String name = entry.name.replaceAll('\\', '/');
-        // 路径越界防护：`..` 与绝对路径都会让 p.join 跑到临时目录之外
-        // （`p.join('/tmp/x', '/etc/a')` 直接得到 `/etc/a`）。
-        if (name.isEmpty || p.isAbsolute(name) || name.contains('..')) {
-          continue;
-        }
-        final File target = File(p.join(extracted.path, name));
-        await target.parent.create(recursive: true);
-        await target.writeAsBytes(entry.content as List<int>);
+  bool _skipRestoreEntry(String name) =>
+      name.isEmpty || p.isAbsolute(name) || name.contains('..') ||
+      name.endsWith('.tmp') || _isExcludedArchivePath(name);
+
+  Future<void> _extractBytes(Uint8List bytes, Directory extracted) async {
+    for (final entry in ZipDecoder().decodeBytes(bytes).files) {
+      final name = entry.name.replaceAll('\\', '/');
+      if (!entry.isFile || _skipRestoreEntry(name)) {
+        continue;
       }
-      return await _restoreFromDirectory(extracted, work);
-    } finally {
-      await _deleteDirectoryQuietly(work);
+      final target = File(p.join(extracted.path, name));
+      await target.parent.create(recursive: true);
+      await target.writeAsBytes(entry.content as List<int>);
     }
   }
 
-  /// 从**文件路径**恢复（原生流式解压，避免把整个 zip 读进内存）。
-  Future<(int, int)> restoreFromZipFile(String zipPath) async {
-    final Directory work = await _createRestoreWorkDir();
-    final Directory extracted = Directory(p.join(work.path, 'extracted'));
+  Future<(int, int)> restoreFromZip(Uint8List bytes) =>
+      _restore((directory) => _extractBytes(bytes, directory));
+
+  Future<(int, int)> restoreFromZipFile(String zipPath) =>
+      _restore((directory) async {
+        try {
+          await unzipTo(zipPath: zipPath, destDir: directory.path);
+        } on MissingPluginException {
+          await _extractBytes(await File(zipPath).readAsBytes(), directory);
+        }
+      });
+
+  Future<(int, int)> _restore(Future<void> Function(Directory) extract) async {
+    final work = await _createRestoreWorkDir();
+    final extracted = Directory(p.join(work.path, 'extracted'));
     try {
-      await extracted.create(recursive: true);
-      await unzipTo(zipPath: zipPath, destDir: extracted.path);
+      await extracted.create();
+      await extract(extracted);
       return await _restoreFromDirectory(extracted, work);
     } finally {
-      await _deleteDirectoryQuietly(work);
+      // 若回滚尚未完成，日志指向的 previous 仍是原始数据，留给下次启动。
+      if (!await File(p.join(_store.root.path, _restoreJournalName)).exists()) {
+        await _deleteDirectoryQuietly(work);
+      }
     }
   }
 
@@ -831,7 +857,7 @@ class BackupService {
   ///  3. 切换：把旧目录移到 `previous/`，再放上新目录；中途出错立即回滚，
   ///     进程被杀则由 [recoverInterruptedRestore] 在下次启动时回滚。
   ///
-  /// 回收站与历史版本不参与替换，保持本地原样；恢复前快照由调用方负责。
+  /// 回收站与历史版本不参与替换；暂存完成后、切换之前统一留一份当前快照。
   Future<(int, int)> _restoreFromDirectory(
     Directory directory,
     Directory work,
@@ -847,9 +873,7 @@ class BackupService {
       }
       final String name =
           p.relative(entity.path, from: directory.path).replaceAll('\\', '/');
-      if (name.contains('..') ||
-          name.endsWith('.tmp') ||
-          _isExcludedArchivePath(name)) {
+      if (_skipRestoreEntry(name)) {
         continue;
       }
       if (name.startsWith('assets/')) {
@@ -864,7 +888,7 @@ class BackupService {
           await entity.readAsString(),
           fallbackId: p.basenameWithoutExtension(name),
         );
-        if (note == null) {
+        if (note == null || notes.containsKey(note.id)) {
           invalid += 1;
           continue;
         }
@@ -875,6 +899,14 @@ class BackupService {
     }
     if (invalid > 0) {
       throw BackupCorruptException(invalid);
+    }
+    final manifest = File(p.join(directory.path, 'manifest.json'));
+    if (await manifest.exists()) {
+      _checkedSummary(
+        await manifest.readAsString(),
+        noteCount: notes.length,
+        assetCount: pendingAssets.length,
+      );
     }
     if (notes.isEmpty) {
       return (0, 0);
@@ -899,7 +931,7 @@ class BackupService {
               : Note.deriveLockedTitle(note.body),
         );
       }
-      final Note prepared = await _store.prepareNoteForDisk(note);
+      final Note prepared = await _store.prepareNoteForDisk(note, replaceBody: true);
       final File target = File(
         p.join(stagingNotes.path, _store.relativeNotePath(prepared)),
       );
@@ -924,7 +956,14 @@ class BackupService {
       await entry.value.copy(target.path);
     }
 
+    await createPreRestoreSnapshot();
     await _commitRestore(work, stagingNotes, stagingAssets);
+    // 用户选中的可能正是最旧的恢复前快照，不能在读取前轮换掉它。
+    try {
+      await _prune(BackupKind.preRestore, BackupPolicy.preRestoreKeep);
+    } on FileSystemException {
+      // 已切换成功，不能因无法列出旧备份而误报恢复失败。
+    }
     return (notes.length, 0);
   }
 
@@ -1198,6 +1237,8 @@ class BackupService {
       final settingsOverride = await _writeRedactedSettings(tempFiles);
       if (settingsOverride != null) {
         overrides['settings.json'] = settingsOverride;
+      } else {
+        excludes.add('settings.json');
       }
       final List<String> archiveExcludes = <String>[
         ..._alwaysExcluded,
@@ -1403,11 +1444,12 @@ class BackupSpaceException implements Exception {
 
 /// 备份包里存在无法解析的笔记文件：整次恢复取消，现有数据保持原样。
 class BackupCorruptException implements Exception {
-  const BackupCorruptException(this.invalidCount);
+  const BackupCorruptException(this.invalidCount, {this.reason});
 
   final int invalidCount;
+  final String? reason;
 
-  String get message => '备份中有 $invalidCount 个文件损坏，已取消恢复，现有数据未改动';
+  String get message => '${reason ?? '备份中有 $invalidCount 篇笔记损坏或重复'}，已取消恢复，现有数据未改动';
 
   @override
   String toString() => message;

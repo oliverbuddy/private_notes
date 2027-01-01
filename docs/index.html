@@ -61,7 +61,7 @@
             <a class="btn btn-ghost" href="https://github.com/oliverbuddy/private_notes" target="_blank" rel="noopener">查看源码</a>
           </div>
           <p class="hero-meta">
-            <span data-latest-version>v1.19.24</span>
+            <span data-latest-version>v1.38.0</span>
             <span data-latest-size>13.7 MB</span>
             <span>Android APK</span>
           </p>
@@ -191,12 +191,12 @@
           <p class="section-sub">一篇笔记就是一个 Markdown 文件，按年和月分目录。笔记不是数据库里的记录，搜索索引只是随时可删的派生数据。</p>
           <ul class="plain-list">
             <li>应用私有目录存储，系统「文件」管理器看不到，也不随云备份上传</li>
-            <li>「备份与恢复」是设置内的独立页面：最近备份、立即备份、自动备份与恢复迁移一目了然；「导出到文件」可交给系统保存到任意位置，图片附件一起打包</li>
+            <li>打开「设置 → 备份与恢复」，可立即备份、从快照恢复，或设置自动备份到文件夹。换机用「导出到文件」，图片附件一起打包</li>
             <li>每个备份包内都有 <code>manifest.json</code>：恢复前先显示生成日期、笔记数与附件数，旧包自动按条目计数</li>
             <li>导出与外置备份可选用口令加密（AES-256-GCM，扩展名 <code>.xiaoji</code>），恢复时才需要口令，口令不存明文</li>
             <li>可选「自动备份到文件夹」：每 24 小时把同一份 zip 写进你选定的目录（保留最近 3 份），手机丢失也有第二份</li>
             <li>应用内备份含锁定笔记密文（仅本机可解）；导出与外置自动备份默认不含锁定笔记，迁移请选择「含锁定笔记（明文）」导出</li>
-            <li>备份与导出都排除「回收站」与历史版本；恢复是整库快照：先自动留当前快照，再用备份整体替换笔记与附件，失败不改动现有数据</li>
+            <li>恢复会整体替换笔记与附件，不影响回收站和历史版本。应用先校验备份、保存当前快照，再执行替换；可从「恢复前快照」回滚</li>
             <li>应用内备份前先检查剩余空间，不够时先轮换旧备份，仍不够则说明需要多少、还剩多少并不开始</li>
             <li>支持导入外部 Markdown（单/多选，id 冲突自动改名，图片不随文件搬运）</li>
             <li>设置里可看三类占用（笔记与附件 / 回收站与历史版本 / 备份），并一键清理没有被引用的附件</li>
@@ -228,8 +228,8 @@ pinned: true
             <div>
               <h2>下载小记</h2>
               <p class="download-meta">
-                <span data-latest-version>v1.19.24</span>
-                <span data-latest-date>2026-11-29</span>
+                <span data-latest-version>v1.38.0</span>
+                <span data-latest-date>2027-01-01</span>
                 <span data-latest-size>13.7 MB</span>
                 <span>Android 7.0+</span>
               </p>
@@ -288,7 +288,7 @@ pinned: true
         </details>
         <details>
           <summary>能找回以前的版本吗？</summary>
-          <p>可以。编辑页菜单里的「历史版本」会列出每次保存前的快照，可预览并一键恢复；每条笔记保留最近 20 个版本，并保留近 30 天内每天最新一版（同一天 10 分钟内的连续保存合并）。锁定笔记只保留密文，不能预览。</p>
+          <p>可以。编辑页菜单里的「历史版本」会列出每次保存前的快照，可预览并一键恢复；每条笔记保留最近 20 个版本，并保留近 30 天内每天最新一版（同一天 10 分钟内的连续保存合并）。锁定笔记的历史版本加密保存，验证身份进入详情后即可预览。</p>
         </details>
         <details>
           <summary>有 iOS 版本吗？</summary>

@@ -137,6 +137,59 @@ void main() {
     expect(await image.readAsBytes(), <int>[7, 7]);
   });
 
+  test('恢复前校验：选中最早的恢复前快照，先读取再轮换，并能回滚', () async {
+    for (var i = 0; i < BackupPolicy.preRestoreKeep; i++) {
+      await store.saveNote(_note('a', body: '快照$i'));
+      final file = await store.backup.createPreRestoreSnapshot();
+      await file.setLastModified(DateTime(2026, 1, i + 1));
+    }
+    final oldest = (await store.backup.listBackups()).last;
+    await store.saveNote(_note('a', body: '当前稿'));
+    final repo = NoteRepository(store);
+    await repo.load();
+    await repo.restoreFromZipFile(oldest.path);
+    expect(repo.notes.single.body, '快照0');
+    final remaining = await repo.listBackups();
+    expect(remaining, hasLength(BackupPolicy.preRestoreKeep));
+    await repo.restoreFromZipFile(remaining.first.path);
+    expect(repo.notes.single.body, '当前稿');
+  });
+
+  test('恢复前校验：包内两篇笔记 ID 相同不能静默覆盖', () async {
+    await store.saveNote(_note('keep'));
+    final backup = _zip(<String, List<int>>{
+      'notes/2026/11/a.md': utf8.encode(_note('a', body: '第一篇').encode()),
+      'notes/2026/12/a.md': utf8.encode(_note('a', body: '第二篇').encode()),
+    });
+    await expectLater(
+      store.backup.restoreFromZip(backup),
+      throwsA(isA<BackupCorruptException>()),
+    );
+    expect((await store.loadNotes()).single.id, 'keep');
+  });
+
+  test('恢复前校验：清单声明的附件缺失时保留本地笔记和图片', () async {
+    await store.saveNote(_note('keep'));
+    final image = File(p.join(store.assetDirectoryOf('keep').path, '1.png'));
+    await image.parent.create(recursive: true);
+    await image.writeAsBytes(<int>[7]);
+    final backup = _zip(<String, List<int>>{
+      'notes/2026/11/a.md': utf8.encode(_note('a').encode()),
+      'manifest.json': utf8.encode(jsonEncode(<String, Object>{
+        'app': 'xiaoji',
+        'schema': BackupPolicy.schemaVersion,
+        'noteCount': 1,
+        'assetCount': 1,
+      })),
+    });
+    await expectLater(
+      store.backup.restoreFromZip(backup),
+      throwsA(isA<BackupCorruptException>()),
+    );
+    expect((await store.loadNotes()).single.id, 'keep');
+    expect(await image.readAsBytes(), <int>[7]);
+  });
+
   test('暂存加密失败：现有锁定笔记不被覆盖，新笔记也不落盘', () async {
     var sealCalls = 0;
     var failSeal = false;

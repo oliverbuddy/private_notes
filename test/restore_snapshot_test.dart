@@ -26,6 +26,7 @@ Note _note(String id, {String body = ''}) {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   late Directory tempDir;
   late NoteStore store;
 

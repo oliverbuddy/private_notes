@@ -282,7 +282,7 @@ class _SettingsPageState extends State<SettingsPage> {
   /// 自动备份失败时用户无从感知，这里把它摊到设置页上：失败 → 提示重试；
   /// 成功 → 显示最近一次备份时间；从未备份 → 明确说「尚无备份」。
   String _backupOverviewText() {
-    if (repository.lastBackupError != null) {
+    if (_backupFailed) {
       return '上次失败';
     }
     if (_lastBackup == null) {

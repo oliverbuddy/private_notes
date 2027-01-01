@@ -25,6 +25,7 @@ Note _note(
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   late Directory tempDir;
   late NoteStore store;
   late NoteRepository repo;
@@ -258,6 +259,48 @@ void main() {
         <String>['a', 'b', 'c'],
       );
     });
+  });
+
+  group('边界：回收站', () {
+    for (final undo in [false, true]) {
+      final action = undo ? '撤销删除' : '还原';
+
+      Future<void> restore() async {
+        final entry = (await repo.loadTrash()).single;
+        if (undo) {
+          await repo.undoDelete(entry.id);
+        } else {
+          await repo.restoreFromTrash(entry);
+        }
+      }
+
+      test('首页删除后$action能找回原稿', () async {
+        await seed([_note('a', body: '原稿')]);
+        await repo.remove(repo.visibleNotes.single);
+        expect(repo.visibleNotes, isEmpty);
+        await restore();
+        expect((await store.loadNotes()).single.body, '原稿');
+        expect(await repo.loadTrash(), isEmpty);
+      });
+
+      test('从备份恢复同一 ID 后$action不能覆盖新稿', () async {
+        await seed([_note('a', body: '原稿')]);
+        final assets = store.assetDirectoryOf('a');
+        await assets.create(recursive: true);
+        final image = File('${assets.path}/1.png');
+        await image.writeAsBytes([1]);
+        final zip = await store.backup.buildExportZip();
+        await repo.remove(repo.visibleNotes.single);
+        await repo.restoreFromZip(zip);
+        expect(repo.visibleNotes.single.body, '原稿');
+        await repo.upsert(_note('a', body: '新稿'));
+        await image.writeAsBytes([2]);
+        await restore();
+        expect((await store.loadNotes()).single.body, '新稿');
+        expect(await image.readAsBytes(), [2]);
+        expect((await repo.loadTrash()).single.title, '原稿');
+      });
+    }
   });
 
   group('边界：内存视图', () {

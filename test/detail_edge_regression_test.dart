@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:super_editor/super_editor.dart' as se;
 import 'package:xiaoji/data/note_repository.dart';
 import 'package:xiaoji/data/note_store.dart';
 import 'package:xiaoji/editor/lab/new_editor_page.dart';
@@ -59,7 +60,128 @@ Future<void> _open(
   await _pumpFrames(tester);
 }
 
+void _replaceBody(WidgetTester tester, String body) {
+  final editor = tester.widget<se.SuperEditor>(find.byType(se.SuperEditor)).editor;
+  final id = editor.document.getNodeAt(0)!.id;
+  editor.execute([
+    se.ReplaceNodeRequest(
+      existingNodeId: id,
+      newNode: se.ParagraphNode(id: id, text: se.AttributedText(body)),
+    ),
+  ]);
+}
+
+Future<void> _waitFor(WidgetTester tester, bool Function() ready) async {
+  for (var i = 0; i < 100 && !ready(); i++) {
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+    await tester.pump();
+  }
+  expect(ready(), isTrue);
+}
+
 void main() {
+  testWidgets('锁定笔记清空正文后再打开应为空', (tester) async {
+    const channel = MethodChannel('xiaoji/native');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'sealText') {
+        return base64Encode(utf8.encode(call.arguments['text'] as String));
+      }
+      if (call.method == 'openText') {
+        return utf8.decode(base64Decode(call.arguments['payload'] as String));
+      }
+      return null;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, null));
+    final repo = await _repository(tester, 'xiaoji_clear_');
+    final now = DateTime.now();
+    final note = Note(id: 'probe', created: now, updated: now, locked: true, body: '原文');
+    await tester.runAsync(() async {
+      await repo.upsert(note);
+      await repo.togglePin(repo.notes.single);
+      await repo.upsert(repo.notes.single.copyWith(tags: ['标签']));
+      expect(await repo.store.readNoteBody(repo.notes.single), '原文');
+    });
+    await tester.pumpWidget(MaterialApp(theme: AppTheme.light(), home: NewEditorPage(
+      repository: repo, note: repo.notes.single.copyWith(body: '原文'),
+    )));
+    await _pumpFrames(tester);
+    final before = repo.notes.single;
+    _replaceBody(tester, '');
+    await tester.pumpWidget(const SizedBox.shrink());
+    await _waitFor(tester, () => !identical(repo.notes.single, before));
+    expect(await tester.runAsync(() => repo.store.readNoteBody(repo.notes.single)), '');
+  });
+
+  testWidgets('防抖中恢复历史版本：退出重开仍是旧版，草稿进入历史', (tester) async {
+    final repo = await _repository(tester, 'xiaoji_restore_');
+    final now = DateTime(2026, 12, 10, 9);
+    final note = Note(id: 'probe', created: now, updated: now, body: '旧版');
+    await tester.runAsync(() async {
+      await repo.upsert(note);
+      await repo.upsert(note.copyWith(body: '当前'));
+    });
+    await _open(tester, repo, '当前');
+    _replaceBody(tester, '待保存');
+    await tester.pump();
+    // 三次弹层动画合计 765ms，在 800ms 自动保存前确认恢复。
+    const animation = Duration(milliseconds: 255);
+    await tester.tap(find.byTooltip('更多'));
+    await tester.pump();
+    await tester.pump(animation);
+    await tester.tap(find.text('历史版本'));
+    final row = find.byIcon(Icons.chevron_right_rounded);
+    await _waitFor(tester, () => row.evaluate().isNotEmpty);
+    await tester.pump(animation);
+    await tester.tap(row.last);
+    final restore = find.text('恢复此版本');
+    await _waitFor(tester, () => restore.evaluate().isNotEmpty);
+    await tester.pump(animation);
+    await tester.tap(restore);
+    await _waitFor(tester, () => repo.notes.single.body == '旧版');
+    await _pumpFrames(tester);
+    expect(tester.takeException(), isNull);
+    expect(find.byType(se.SuperEditor), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    for (var i = 0; i < 30 && repo.notes.single.body == '旧版'; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+      await tester.pump();
+    }
+    final versions = await tester.runAsync(() async {
+      final history = await repo.store.listVersions(note.id);
+      return Future.wait(history.map((v) async => (await repo.store.readVersionPlain(v))!.body));
+    });
+    final disk = await tester.runAsync(() => repo.store.loadNotes());
+    await _open(tester, repo, disk!.single.body);
+    final editor = tester.widget<se.SuperEditor>(find.byType(se.SuperEditor)).editor;
+    final reopened = serializeDocumentToXiaojiMarkdown(editor.document);
+    await tester.pumpWidget(const SizedBox.shrink());
+    expect([reopened, versions], ['旧版', contains('待保存')]);
+  });
+
+  testWidgets('防抖中删除笔记：回收站能找回最后一笔编辑', (tester) async {
+    final repo = await _repository(tester, 'xiaoji_delete_draft_');
+    final now = DateTime(2026, 12, 10, 9);
+    await tester.runAsync(() => repo.upsert(
+      Note(id: 'probe', created: now, updated: now, body: '原稿'),
+    ));
+    await _open(tester, repo, '原稿');
+    _replaceBody(tester, '最后一笔编辑');
+    for (final action in [find.byTooltip('更多'), find.text('删除')]) {
+      await tester.tap(action);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 280));
+    }
+    await tester.tap(find.text('删除').last);
+    await _waitFor(tester, () => repo.notes.isEmpty);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.runAsync(() async {
+      final entry = (await repo.loadTrash()).single;
+      final restored = await repo.restoreFromTrash(entry);
+      expect(restored?.body, '最后一笔编辑');
+    });
+  });
+
   testWidgets('空笔记：显示占位提示且不抛异常', (WidgetTester tester) async {
     final NoteRepository repository = await _repository(tester, 'xiaoji_probe_empty_');
     await _open(tester, repository, '');
@@ -192,7 +314,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 50));
     }
     await _pumpFrames(tester, frames: 10);
-    await tester.tap(find.text('12月10日 09:00').last);
+    await tester.tap(find.byIcon(Icons.chevron_right_rounded).last);
     await _pumpFrames(tester, frames: 10);
     // 读取并解密版本是真实文件 IO：交替 runAsync 与 pump 等预览出现。
     for (var i = 0; i < 60; i++) {
