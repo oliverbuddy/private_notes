@@ -1245,6 +1245,18 @@ void main() {
         lessThanOrEqualTo(640 - 300),
         reason: '单元格输入框不能被输入法挡住',
       );
+      // 紧凑布局：整张弹层收在键盘上沿之上，标题不贴屏幕顶，
+      // 「删除表格」等次要操作也能直接看到、不用先滚动。
+      expect(
+        tester.getTopLeft(find.text('第 2 行 · 第 1 列')).dy,
+        greaterThan(60),
+        reason: '弹层应收紧到键盘上沿附近，不能顶到状态栏',
+      );
+      expect(
+        tester.getRect(find.text('删除表格')).bottom,
+        lessThanOrEqualTo(640 - 300),
+        reason: '删除表格应与输入框同屏可见，不需要滚动',
+      );
       expect(tester.takeException(), isNull);
     });
 

@@ -31,6 +31,12 @@ final RegExp _attachmentLine =
 bool _isLocalFileLink(String path) =>
     !path.startsWith('http://') && !path.startsWith('https://');
 
+/// 引用行：捕获整段 `> ` 标记与正文，用来算嵌套层数（`> >` 为两层）。
+///
+/// 与 `markdown_view.dart` 的引用正则保持一致；摘要把正文交给 QuoteBlock
+/// 画竖条，因此这里必须把标记全部剥掉，否则嵌套引用会多渲染出一根 ▍。
+final RegExp _quoteLine = RegExp(r'^\s*((?:>[ \t]*)+)(.*)$');
+
 /// 舒适密度的列表行。
 ///
 /// 这一档的信息量是「扫读」用的：最多 5 行摘要 + 缩略图 + 时间/标签。
@@ -429,7 +435,9 @@ class _SummaryMarkdown extends StatelessWidget {
             continue;
           }
           if (block.isQuote) {
-            children.add(_buildQuote(block.text, remaining));
+            children.add(
+              _buildQuote(block.text, remaining, block.quoteDepth),
+            );
             remaining -= _measureLines(
               context,
               block.text,
@@ -575,10 +583,13 @@ class _SummaryMarkdown extends StatelessWidget {
   }
 
   /// 引用块：外壳与详情编辑器共用 [QuoteBlock]（连竖条圆角都一致）。
-  Widget _buildQuote(String text, int lineBudget) {
+  ///
+  /// [depth] 是嵌套层数：`> >` 在详情页画两根竖条，摘要也对齐同一层数。
+  Widget _buildQuote(String text, int lineBudget, int depth) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
       child: QuoteBlock(
+        depth: depth,
         child: Text.rich(
           TextSpan(
             children: markdownSpans(
@@ -606,6 +617,7 @@ class _SummaryMarkdown extends StatelessWidget {
     final List<String> lines = <String>[];
     final List<String> codeLines = <String>[];
     bool inQuote = false;
+    int quoteDepth = 0;
     bool inCode = false;
 
     void flush() {
@@ -615,8 +627,10 @@ class _SummaryMarkdown extends StatelessWidget {
       blocks.add(_SummaryBlock(
         text: lines.join('\n'),
         isQuote: inQuote,
+        quoteDepth: inQuote ? quoteDepth : 0,
       ));
       lines.clear();
+      quoteDepth = 0;
     }
 
     void flushCode() {
@@ -676,18 +690,27 @@ class _SummaryMarkdown extends StatelessWidget {
         blocks.add(_SummaryBlock.attachment(attachment.group(1)!.trim()));
         continue;
       }
-      final bool hasMarker = trimmedLeft.startsWith('>');
       // 只认有 `>` 的行。super_editor 的 markdown 解析器**不实现** CommonMark
       // 的 lazy continuation（实测 `> 甲` 的下一行 `乙` 会解析成独立段落），
       // 详情页也就把它们渲染成两块；摘要跟着只认 `>`，两边才一致。
-      final bool quote = hasMarker;
+      final RegExpMatch? quoteMatch = _quoteLine.firstMatch(line);
+      final bool quote = quoteMatch != null;
       if (quote != inQuote) {
         flush();
         inQuote = quote;
       }
-      lines.add(
-        hasMarker ? line.replaceFirst(RegExp(r'^\s*>\s?'), '') : line,
-      );
+      if (quote) {
+        // 所有 `>` 标记都由 QuoteBlock 的竖条表现：这里剥干净（含嵌套层），
+        // 只把层数交给 QuoteBlock，避免正文里再出现行内 ▍ 和重复底色。
+        final int depth =
+            '>'.allMatches(quoteMatch.group(1)!).length.clamp(1, 6);
+        if (depth > quoteDepth) {
+          quoteDepth = depth;
+        }
+        lines.add(quoteMatch.group(2)!);
+      } else {
+        lines.add(line);
+      }
     }
     flush();
     flushCode();
@@ -717,14 +740,18 @@ String _clipSummaryCodeLine(String line) {
 }
 
 class _SummaryBlock {
-  const _SummaryBlock({required this.text, required this.isQuote})
-      : attachmentName = null,
+  const _SummaryBlock({
+    required this.text,
+    required this.isQuote,
+    this.quoteDepth = 0,
+  })  : attachmentName = null,
         isBlank = false,
         isCode = false;
 
   const _SummaryBlock.attachment(this.attachmentName)
       : text = '',
         isQuote = false,
+        quoteDepth = 0,
         isBlank = false,
         isCode = false;
 
@@ -732,6 +759,7 @@ class _SummaryBlock {
   const _SummaryBlock.blank()
       : text = '',
         isQuote = false,
+        quoteDepth = 0,
         attachmentName = null,
         isBlank = true,
         isCode = false;
@@ -739,12 +767,16 @@ class _SummaryBlock {
   /// 代码块（含围栏）：交给阅读态组件渲染成整宽卡片。
   const _SummaryBlock.code(this.text)
       : isQuote = false,
+        quoteDepth = 0,
         attachmentName = null,
         isBlank = false,
         isCode = true;
 
   final String text;
   final bool isQuote;
+
+  /// 引用嵌套层数（非引用块为 0）：`> >` 为 2，对应两根竖条。
+  final int quoteDepth;
 
   /// 附件行的文件名；非附件块为 null。
   final String? attachmentName;

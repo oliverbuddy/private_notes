@@ -177,7 +177,7 @@ class _MobileTableState extends State<MobileTable> {
     final AppColors colors = AppColors.of(context);
     final TableBorder? source = viewModel.border;
     final BorderSide innerSide = source?.horizontalInside ??
-        BorderSide(color: colors.divider, width: 0.8);
+        BorderSide(color: colors.dividerStrong, width: 0.8);
     final List<List<MarkdownTableCellViewModel>> rows = viewModel.cells;
     final int columns = rows.fold<int>(
       0,
@@ -324,7 +324,10 @@ class _MobileTableState extends State<MobileTable> {
   ) {
     final Widget text = Text.rich(
       _cellSpan(context, cell),
-      textAlign: cell.textAlign,
+      // 表头统一左对齐：内核解析 Markdown 表格时把表头硬编码成居中，
+      // 而数据行默认左对齐、主页卡片预览也是左对齐 —— 表头居中会像
+      // 另一套排版。对齐到同一条左缘后，两处表格看起来才是同一张表。
+      textAlign: rowIndex == 0 ? TextAlign.left : cell.textAlign,
     );
     if (widget.editor == null) {
       return text;
@@ -551,7 +554,7 @@ class _TableCellSheetState extends State<_TableCellSheet> {
       child: SafeArea(
         top: false,
         child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+          padding: const EdgeInsets.fromLTRB(16, 2, 16, 12),
           child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -571,7 +574,7 @@ class _TableCellSheetState extends State<_TableCellSheet> {
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
                       horizontal: AppSpace.sm,
-                      vertical: 10,
+                      vertical: 9,
                     ),
                     child: Text(
                       '取消',
@@ -585,37 +588,72 @@ class _TableCellSheetState extends State<_TableCellSheet> {
                 ),
               ],
             ),
-            TextField(
-              controller: _controller,
-              autofocus: true,
-              minLines: 1,
-              maxLines: 5,
-              textInputAction: TextInputAction.newline,
-              style: TextStyle(
-                fontSize: AppFontSize.body,
-                height: 1.5,
-                color: colors.text,
-              ),
-              decoration: appFieldDecoration(context, hintText: '单元格内容'),
+            // 输入框与「保存」并排：主路径压成一行，键盘弹起时整张弹层
+            // 仍能完整落在键盘上沿，不用滚动才能点到保存（用户反馈不够紧凑）。
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: <Widget>[
+                Expanded(
+                  child: TextField(
+                    controller: _controller,
+                    autofocus: true,
+                    minLines: 1,
+                    maxLines: 3,
+                    textInputAction: TextInputAction.newline,
+                    style: TextStyle(
+                      fontSize: AppFontSize.body,
+                      height: 1.5,
+                      color: colors.text,
+                    ),
+                    decoration:
+                        appFieldDecoration(context, hintText: '单元格内容'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                SizedBox(
+                  width: 68,
+                  child: AppSheetButton(
+                    label: '保存',
+                    background: colors.accent,
+                    foreground: colors.page,
+                    onTap: () => _close(_TableCellAction.save),
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: 16),
-            // 保存放在结构操作之前：键盘弹起来时，首屏可见的必须是
-            // 「改完字 → 保存」这条主路径，插入/删除行列可以往下滚。
-            AppSheetButton(
-              label: '保存',
-              background: colors.accent,
-              foreground: colors.page,
-              onTap: () => _close(_TableCellAction.save),
+            const SizedBox(height: 12),
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: Text(
+                    '表格操作',
+                    style: AppText.caption.copyWith(color: colors.secondary),
+                  ),
+                ),
+                // 删除表格收进分区标题行右端：既比单独占一行紧凑，
+                // 又和插入/删除行列这些常用操作拉开距离，减少误触。
+                AppPressable(
+                  onTap: () => _close(_TableCellAction.deleteTable),
+                  pressedScale: 0.97,
+                  pressedOpacity: 0.7,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 9,
+                    ),
+                    child: Text(
+                      '删除表格',
+                      style: TextStyle(
+                        fontSize: AppFontSize.label,
+                        fontWeight: AppWeight.medium,
+                        color: colors.danger,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: 20),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                '表格操作',
-                style: AppText.caption.copyWith(color: colors.secondary),
-              ),
-            ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 4),
             Wrap(
               spacing: 8,
               runSpacing: 8,
@@ -655,29 +693,6 @@ class _TableCellSheetState extends State<_TableCellSheet> {
                       : null,
                 ),
               ],
-            ),
-            const SizedBox(height: 8),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: AppPressable(
-                onTap: () => _close(_TableCellAction.deleteTable),
-                pressedScale: 0.97,
-                pressedOpacity: 0.7,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 4,
-                    vertical: 8,
-                  ),
-                  child: Text(
-                    '删除表格',
-                    style: TextStyle(
-                      fontSize: AppFontSize.label,
-                      fontWeight: AppWeight.medium,
-                      color: colors.danger,
-                    ),
-                  ),
-                ),
-              ),
             ),
           ],
         ),

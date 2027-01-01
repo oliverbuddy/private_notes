@@ -175,7 +175,13 @@ class _BackupPageState extends State<BackupPage> {
     if (choice == _FolderAction.encrypt) {
       final password = await showBackupPasswordSheet(context, creating: true);
       if (password == null || !mounted) return;
-      sealed = await const SecurityService().sealText(password);
+      try {
+        sealed = await const SecurityService().sealText(password);
+      } catch (_) {
+        // 系统密钥不可用时不能假装开启成功：明确告知，设置保持原样。
+        if (mounted) _notify('无法启用口令加密：系统密钥暂不可用，请稍后重试');
+        return;
+      }
       if (!mounted) return;
     }
     String? uri;

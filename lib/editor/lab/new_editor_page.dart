@@ -4091,11 +4091,13 @@ class _NewEditorPageState extends State<NewEditorPage>
         // 表格：细线网格 + 表头淡底，与语雀的「轻网格」观感一致。
         // 表格组件只认 TableStyles（MarkdownTableComponent 的样式入口），
         // 单元格内边距比正文松一点，手指横向滚动时不容易误触。
+        // 内网格用 dividerStrong（实色）而不是半透明 divider：浅色下更轻、
+        // 深色下不再是一张刺眼的亮灰网，与主页卡片里的表格预览同色。
         StyleRule(
           const BlockSelector('tableBlock'),
           (Document doc, DocumentNode node) => <String, dynamic>{
             TableStyles.border: TableBorder.all(
-              color: colors.divider,
+              color: colors.dividerStrong,
               width: 0.8,
             ),
             TableStyles.headerTextStyle: TextStyle(

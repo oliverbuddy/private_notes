@@ -127,8 +127,9 @@ class NoteTablePreview extends StatelessWidget {
   ) {
     return Table(
       border: TableBorder(
-        horizontalInside: BorderSide(color: colors.divider, width: 0.8),
-        verticalInside: BorderSide(color: colors.divider, width: 0.8),
+        // 与详情页表格同色：dividerStrong 实色细线，浅色更轻、深色不刺眼。
+        horizontalInside: BorderSide(color: colors.dividerStrong, width: 0.8),
+        verticalInside: BorderSide(color: colors.dividerStrong, width: 0.8),
       ),
       columnWidths: <int, TableColumnWidth>{
         for (var i = 0; i < columns; i++)

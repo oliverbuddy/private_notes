@@ -497,17 +497,26 @@ class BackupService {
     }
   }
 
-  /// 清理导出临时目录里超过 1 小时的残留文件。
+  /// 清理导出/恢复临时目录里的残留文件。
   ///
   /// 正常情况下导出结束会自己删；进程恰好在写盘瞬间被杀时才会留下
-  /// 明文/zip 副本。启动时兜底清一遍，1 小时门槛避免误删正在用的文件。
+  /// 明文/zip 副本（可能含解密后的锁定笔记）。进入维护时已确认没有
+  /// 正在进行的导出/恢复（[NoteRepository.backupBusy]），所以 `tmp/` 里的
+  /// 文件与 `restore-*` 目录一律立即删除，不再等 1 小时 —— 明文多留一秒
+  /// 都是风险。其它目录仍按 1 小时门槛清理。
   Future<void> cleanTempDir() async {
     final DateTime now = DateTime.now();
     final Directory directory = Directory(p.join(_store.root.path, 'tmp'));
     if (await directory.exists()) {
       try {
         await for (final entity in directory.list(followLinks: false)) {
-          await _deleteIfOlderThan(entity, now, const Duration(hours: 1));
+          final String name = p.basename(entity.path);
+          if (entity is File ||
+              (entity is Directory && name.startsWith('restore-'))) {
+            await _deleteNow(entity);
+          } else {
+            await _deleteIfOlderThan(entity, now, const Duration(hours: 1));
+          }
         }
       } catch (_) {
         // 目录被并发删除等异常：忽略，下次启动再清。
@@ -552,6 +561,19 @@ class BackupService {
       }
     } catch (_) {
       // 单个残留文件删不掉不影响其它文件。
+    }
+  }
+
+  /// 立即删除（不检查修改时间）：只用于确认没有在途操作时的瞬时产物。
+  Future<void> _deleteNow(FileSystemEntity entity) async {
+    try {
+      if (entity is Directory) {
+        await entity.delete(recursive: true);
+      } else if (entity is File) {
+        await entity.delete();
+      }
+    } catch (_) {
+      // 单个残留删不掉不影响其它文件。
     }
   }
 

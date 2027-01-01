@@ -60,9 +60,16 @@ class BackupRestore {
       await extract(extracted);
       return await _restoreFromDirectory(extracted, work);
     } finally {
-      // 若回滚尚未完成，日志指向的 previous 仍是原始数据，留给下次启动。
-      if (!await File(p.join(_store.root.path, _journalName)).exists()) {
+      // 若回滚尚未完成，日志指向的 previous 仍是原始数据，留给下次启动；
+      // 但 extracted / staging 里可能留着导出包解出来的明文（含锁定笔记），
+      // 无论是否待回滚都立即删掉，缩短明文在磁盘上的滞留窗口。
+      final bool pendingRecovery =
+          await File(p.join(_store.root.path, _journalName)).exists();
+      if (!pendingRecovery) {
         await _deleteDirectoryQuietly(work);
+      } else {
+        await _deleteDirectoryQuietly(extracted);
+        await _deleteDirectoryQuietly(Directory(p.join(work.path, 'staging')));
       }
     }
   }

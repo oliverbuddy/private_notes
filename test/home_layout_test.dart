@@ -9,6 +9,7 @@ import 'package:xiaoji/home/note_tile_comfortable.dart';
 import 'package:xiaoji/models/note.dart';
 import 'package:xiaoji/models/note_settings.dart';
 import 'package:xiaoji/theme/app_theme.dart';
+import 'package:xiaoji/ui/quote_block.dart';
 
 /// 主页在不同机型上的布局回归。
 ///
@@ -135,6 +136,34 @@ void main() {
     await _pumpHome(tester, repository);
 
     expect(find.text('数据只存在这台手机'), findsOneWidget);
+  });
+
+  testWidgets('主页卡片的嵌套引用与详情一致：两根竖条，不露行内 ▍', (tester) async {
+    final NoteRepository repository = await _createRepository(
+      tester,
+      ListDensity.comfortable,
+      withActiveTag: false,
+    );
+    await tester.runAsync(() async {
+      await repository.upsert(
+        Note(
+          id: 'quote-nested',
+          created: DateTime(2026, 11, 2, 9),
+          updated: DateTime(2026, 11, 2, 9),
+          body: '> 外层\n> > 内层',
+        ),
+      );
+    });
+    await _pumpHome(tester, repository);
+
+    final QuoteBlock quote = tester.widget<QuoteBlock>(find.byType(QuoteBlock));
+    expect(quote.depth, 2, reason: '> > 应交给 QuoteBlock 画两根竖条');
+    expect(
+      find.textContaining('▍', findRichText: true),
+      findsNothing,
+      reason: '摘要把 > 标记剥干净，不能在正文里再渲染一根行内竖条',
+    );
+    expect(find.textContaining('内层', findRichText: true), findsOneWidget);
   });
 
   testWidgets('320dp 窄屏页边距收到 12，标题与卡片左缘对齐', (tester) async {

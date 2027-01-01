@@ -13,8 +13,6 @@ import java.io.File
 import java.security.SecureRandom
 import java.util.concurrent.Executors
 import javax.crypto.Cipher
-import javax.crypto.CipherInputStream
-import javax.crypto.CipherOutputStream
 import javax.crypto.SecretKey
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
@@ -163,10 +161,17 @@ internal class BackupBridge(private val activity: Activity) {
             val resolver = activity.contentResolver
             val treeDocId = DocumentsContract.getTreeDocumentId(tree)
             val parent = DocumentsContract.buildDocumentUriUsingTree(tree, treeDocId)
+            // 加密包不是 zip：部分文件管理器/网盘会按 MIME 给文件名补 .zip，
+            // 导致轮换和用户辨认都出错，这里与「另存为」保持一致用二进制流。
+            val mime = if (fileName.endsWith(".xiaoji")) {
+                "application/octet-stream"
+            } else {
+                MIME_ZIP
+            }
             val created = DocumentsContract.createDocument(
                 resolver,
                 parent,
-                MIME_ZIP,
+                mime,
                 fileName,
             ) ?: throw IllegalStateException("无法在所选文件夹里创建文件")
 
@@ -187,7 +192,11 @@ internal class BackupBridge(private val activity: Activity) {
                 throw e
             }
 
-            pruneTree(tree, keepPrefix, keep, created)
+            try {
+                pruneTree(tree, keepPrefix, keep, created)
+            } catch (_: Exception) {
+                // 清理旧备份失败不能让已写入的新备份被当成失败。
+            }
 
             result.success(created.toString())
         } catch (e: Exception) {
@@ -224,13 +233,15 @@ internal class BackupBridge(private val activity: Activity) {
                 }
             }
         }
-        items.sortByDescending { it.third }
         val keepDocId = DocumentsContract.getDocumentId(keepUri)
-        for (index in keep until items.size) {
-            val id = items[index].first
-            if (id == keepDocId) {
-                continue
-            }
+        // 刚写入的这份单独排除，其余按时间倒序只保留 keep - 1 份。
+        // 不能依赖「新文件时间戳一定最大」：部分 provider 返回 0 或旧时间，
+        // 会把它排到后面，连带把本该保留的旧备份一起删掉。
+        val others = items
+            .filter { it.first != keepDocId }
+            .sortedByDescending { it.third }
+        for (index in maxOf(0, keep - 1) until others.size) {
+            val id = others[index].first
             try {
                 DocumentsContract.deleteDocument(
                     resolver,
@@ -433,19 +444,38 @@ internal class BackupBridge(private val activity: Activity) {
             val key = deriveKey(password, salt)
             val target = File(targetPath)
             target.parentFile?.mkdirs()
-            target.outputStream().buffered().use { output ->
-                output.write(ENC_MAGIC.toByteArray(Charsets.US_ASCII))
-                output.write(salt)
-                output.write(iv)
-                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-                cipher.init(
-                    Cipher.ENCRYPT_MODE,
-                    key,
-                    GCMParameterSpec(GCM_TAG_BITS, iv),
-                )
-                CipherOutputStream(output, cipher).use { cipherOut ->
-                    source.inputStream().buffered().use { it.copyTo(cipherOut) }
+            try {
+                target.outputStream().buffered().use { output ->
+                    output.write(ENC_MAGIC.toByteArray(Charsets.US_ASCII))
+                    output.write(salt)
+                    output.write(iv)
+                    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                    cipher.init(
+                        Cipher.ENCRYPT_MODE,
+                        key,
+                        GCMParameterSpec(GCM_TAG_BITS, iv),
+                    )
+                    // 手动 update + doFinal 而不是 CipherOutputStream：
+                    // 中途失败时不会吞掉 doFinal 的异常，也能明确删掉半截密文。
+                    source.inputStream().buffered().use { input ->
+                        val buffer = ByteArray(64 * 1024)
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            val out = cipher.update(buffer, 0, read)
+                            if (out != null && out.isNotEmpty()) output.write(out)
+                        }
+                        val tail = cipher.doFinal()
+                        if (tail.isNotEmpty()) output.write(tail)
+                    }
                 }
+            } catch (e: Exception) {
+                try {
+                    if (target.exists()) target.delete()
+                } catch (_: Exception) {
+                    // 删不掉的半截文件由 Dart 侧清理临时目录兜底。
+                }
+                throw e
             }
             result.success(target.absolutePath)
         } catch (e: Exception) {
@@ -486,20 +516,40 @@ internal class BackupBridge(private val activity: Activity) {
                     GCMParameterSpec(GCM_TAG_BITS, iv),
                 )
                 target.parentFile?.mkdirs()
-                CipherInputStream(data, cipher).use { cipherIn ->
-                    target.outputStream().buffered().use { cipherIn.copyTo(it) }
+                try {
+                    target.outputStream().buffered().use { output ->
+                        val buffer = ByteArray(64 * 1024)
+                        while (true) {
+                            val read = data.read(buffer)
+                            if (read < 0) break
+                            val out = cipher.update(buffer, 0, read)
+                            if (out != null && out.isNotEmpty()) output.write(out)
+                        }
+                        // 认证标签只在 doFinal 校验：不能用 CipherInputStream，
+                        // 旧 Android 上它会吞掉 AEADBadTagException，把未认证的
+                        // 截断明文当成功返回。这里标签不符必然抛异常并删目标文件。
+                        val tail = cipher.doFinal()
+                        if (tail.isNotEmpty()) output.write(tail)
+                    }
+                } catch (e: Exception) {
+                    try {
+                        if (target.exists()) target.delete()
+                    } catch (_: Exception) {
+                        // 半截明文删不掉也不能留在临时目录里被误用，交由 cleanTempDir 兜底。
+                    }
+                    throw e
                 }
             }
             result.success(target.absolutePath)
         } catch (e: Exception) {
-            // GCM 认证失败在流式解密里会以 IOException 形式抛出：统一口径，
+            // GCM 认证失败（包括 AEADBadTagException）统一口径，
             // 不把底层异常名暴露给用户。
             try {
                 if (target.exists()) {
                     target.delete()
                 }
             } catch (_: Exception) {
-                // 半截明文删不掉也不能留在临时目录里被误用，交由 cleanTempDir 兜底。
+                // 同上：清理兜底。
             }
             result.error("bad_password", "口令不正确或文件已损坏", null)
         }
@@ -515,7 +565,23 @@ internal class BackupBridge(private val activity: Activity) {
         }
     }
 
-    /** 把 [zipPath] 解压到 [destDir]（拒绝 `..` 越目录）。 */
+    /**
+     * zip 条目名是否安全：拒绝空名、绝对路径、盘符和任何 `..`。
+     *
+     * 旧实现只判 `contains("..")`，`/data/...` 这种绝对条目会被
+     * `File(dest, name)` 解析成 dest 之外的真实路径。
+     */
+    private fun isSafeZipEntryName(name: String): Boolean {
+        if (name.isEmpty() || name.startsWith("/") || name.contains("..")) {
+            return false
+        }
+        if (name.length >= 2 && name[1] == ':') {
+            return false
+        }
+        return true
+    }
+
+    /** 把 [zipPath] 解压到 [destDir]（拒绝 `..` 与绝对路径越目录）。 */
     fun unzipTo(zipPath: String, destDir: String, result: MethodChannel.Result) {
         try {
             val zip = File(zipPath)
@@ -535,7 +601,12 @@ internal class BackupBridge(private val activity: Activity) {
                 ZipFile(zip).use { archive ->
                     archive.entries().asSequence().forEach { entry ->
                         val name = entry.name.replace('\\', '/')
-                        if (!entry.isDirectory && !name.contains("..") && entry.size > 0) {
+                        if (!entry.isDirectory &&
+                            isSafeZipEntryName(name) &&
+                            !isExcludedArchivePath(name) &&
+                            !name.endsWith(".tmp") &&
+                            entry.size > 0
+                        ) {
                             expandedBytes += entry.size
                         }
                     }
@@ -546,6 +617,7 @@ internal class BackupBridge(private val activity: Activity) {
             }
             val dest = File(destDir)
             dest.mkdirs()
+            val destCanonical = dest.canonicalFile
             // 预留 64 MB 余量给解压过程中的临时文件与缓存，避免刚好卡在
             // 临界值上把系统空间彻底吃满。
             val required = expandedBytes * 2 + 64L * 1024 * 1024
@@ -568,12 +640,23 @@ internal class BackupBridge(private val activity: Activity) {
                 var entry: ZipEntry? = input.nextEntry
                 while (entry != null) {
                     val name = entry.name.replace('\\', '/')
-                    if (name.contains("..")) {
-                        // 恶意压缩包：跳过该条目，继续解其余内容。
+                    if (!isSafeZipEntryName(name) ||
+                        isExcludedArchivePath(name) ||
+                        name.endsWith(".tmp")
+                    ) {
+                        // 越界/绝对路径/排除目录一律跳过，不落任何内容。
                         entry = input.nextEntry
                         continue
                     }
-                    val target = File(dest, name)
+                    val target = File(dest, name).canonicalFile
+                    // canonical 兜底：解析后必须仍在 dest 目录之内，防止
+                    // 符号链接或 ../ 变体写到应用其它目录。
+                    if (target != destCanonical &&
+                        !target.path.startsWith(destCanonical.path + File.separator)
+                    ) {
+                        entry = input.nextEntry
+                        continue
+                    }
                     if (entry.isDirectory) {
                         target.mkdirs()
                     } else {

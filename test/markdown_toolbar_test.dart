@@ -74,6 +74,23 @@ void main() {
     expect(find.byIcon(Icons.code_rounded), findsOneWidget);
   });
 
+  testWidgets('文字组五种行内样式压成一行，面板更紧凑', (WidgetTester tester) async {
+    await pumpPanel(tester, 360);
+    final double firstTop = tester.getTopLeft(find.text(inlineLabels.first)).dy;
+    for (final String label in inlineLabels) {
+      expect(
+        tester.getTopLeft(find.text(label)).dy,
+        closeTo(firstTop, 1.0),
+        reason: '$label 应与其余行内样式在同一行，不再折成两行',
+      );
+    }
+    expect(
+      MarkdownTextStylePanel.height,
+      lessThan(250),
+      reason: '单行后整张面板高度应从 286 收到 232 左右',
+    );
+  });
+
   testWidgets('结构组提供表格入口并回调 table 命令', (WidgetTester tester) async {
     MarkdownCommand? picked;
     await tester.pumpWidget(

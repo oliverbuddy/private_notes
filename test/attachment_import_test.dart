@@ -178,6 +178,26 @@ void main() {
       expect(fresh.existsSync(), isTrue, reason: '正在进行的写入不能被清掉');
       expect(real.existsSync(), isTrue);
     });
+
+    test('启动清理：tmp 下的明文/临时恢复产物立即删除，不等 1 小时', () async {
+      final NoteStore store = await open();
+      final Directory tmp = Directory('${store.root.path}/tmp');
+      tmp.createSync(recursive: true);
+      // 导出锁定笔记留下的明文、解密后的恢复包、中断的恢复工作目录：
+      // 进入维护时没有在途操作，必须立刻删掉，缩短明文滞留窗口。
+      final File plain = File('${tmp.path}/plain-n1.md')..writeAsStringSync('secret');
+      final File decoded = File('${tmp.path}/restore-decoded.zip')
+        ..writeAsStringSync('zip');
+      final Directory work = Directory('${tmp.path}/restore-123')
+        ..createSync(recursive: true);
+      File('${work.path}/n1.md').writeAsStringSync('secret');
+
+      await store.backup.cleanTempDir();
+
+      expect(plain.existsSync(), isFalse);
+      expect(decoded.existsSync(), isFalse);
+      expect(work.existsSync(), isFalse);
+    });
   });
 
   group('备份空间', () {

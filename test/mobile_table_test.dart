@@ -119,6 +119,49 @@ void main() {
         <double>[for (var i = 0; i < table.children.first.children.length; i++)
           (table.columnWidths![i]! as FixedColumnWidth).value];
 
+    testWidgets('表头与主页卡片同一对齐：均为左对齐，内网格同用 dividerStrong', (
+      WidgetTester tester,
+    ) async {
+      const String markdown = '| 名称 | 数量 |\n| --- | --- |\n| 苹果 | 3 |';
+      final Table table = await pumpTable(tester, markdown);
+      // 内核解析器把表头硬编码成居中；详情页要覆盖回左对齐，
+      // 与数据行、主页卡片预览落在同一条左缘。
+      final RichText header = tester.widget<RichText>(
+        find
+            .descendant(
+              of: find.byType(Table),
+              matching: find.byType(RichText),
+            )
+            .first,
+      );
+      expect(header.textAlign, TextAlign.left);
+      expect(
+        table.border?.horizontalInside.color,
+        AppColors.light.dividerStrong,
+        reason: '内网格与主页预览同色（实色 dividerStrong）',
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          home: const Scaffold(
+            body: NoteTablePreview(
+              rows: <List<String>>[
+                <String>['名称', '数量'],
+                <String>['苹果', '3'],
+              ],
+            ),
+          ),
+        ),
+      );
+      final Text previewHeader = tester.widget<Text>(find.text('名称'));
+      expect(
+        previewHeader.textAlign ?? TextAlign.left,
+        TextAlign.left,
+        reason: '主页表格预览的表头保持左对齐，与详情页一致',
+      );
+    });
+
     testWidgets('窄表按内容定宽并补满正文宽，不出横向滚动', (WidgetTester tester) async {
       const String markdown =
           '| 名称 | 数量 |\n| --- | --- |\n| 苹果 | 3 |';

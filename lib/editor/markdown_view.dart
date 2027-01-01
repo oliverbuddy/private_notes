@@ -37,9 +37,11 @@ class MarkdownBlockView extends StatelessWidget {
     final colors = AppColors.of(context);
     final base = TextStyle(
       fontSize: baseSize,
-      // 正文行距统一 1.6（与详情编辑器一致的「主流方案」）：
-      // 16 号字行盒 25.6，长文阅读不松散，列表摘要与分享长图同源。
+      // 与详情页正文段落同一套参数：16 号 / 行高 1.6 / 字距 0.3，
+      // leadingDistribution.even 让中文字形的上下留白对称。
       height: 1.6,
+      letterSpacing: 0.3,
+      leadingDistribution: TextLeadingDistribution.even,
       color: colors.text,
       fontWeight: AppWeight.regular,
     );
@@ -219,7 +221,8 @@ List<InlineSpan> markdownSpans(
         // 与详情页引用块同一套中性浅底 + 灰色竖条（AppQuote / QuoteBlock）。
         color: colors.text.withValues(alpha: 0.8),
         backgroundColor: colors.surface2,
-        height: 1.6,
+        height: AppQuote.height,
+        letterSpacing: AppQuote.letterSpacing,
       );
       spans.add(TextSpan(
         text: ' ${'▍' * depth}',

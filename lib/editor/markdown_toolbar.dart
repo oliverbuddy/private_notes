@@ -384,9 +384,12 @@ class MarkdownTextStylePanel extends StatelessWidget {
     this.showTopDivider = true,
   });
 
-  /// 面板固定高度：单行组各 54（48 卡片 + 上下各 3）、文字组两行 108
-  /// （3 + 48 + 6 + 48 + 3），加下留白 8×2 —— 所有行间距统一为 6。
-  static const double height = 286;
+  /// 面板固定高度：四组都是单行 54（48 卡片 + 上下各 3），
+  /// 加下留白 8×2 —— 所有行间距统一为 6。
+  ///
+  /// 「文字」组从 3 列 × 2 行压成一行 5 项：等宽卡片在 320dp 下每列约 44dp，
+  /// 标签由 FittedBox 等比缩到完整显示、不出现省略号，面板高度从 286 降到 232。
+  static const double height = 232;
 
   final Set<MarkdownCommand> active;
   final ValueChanged<MarkdownCommand> onPick;
@@ -457,14 +460,11 @@ class MarkdownTextStylePanel extends StatelessWidget {
                 onPicked: onPick,
               ),
             ),
-            // 文字行两行 48 + 行距 6 + 上下各 3 = 108，与其它分组
-            // （48 + 上下各 3）共用同一套留白，行间距处处是 6。
+            // 五种行内样式排成一行，与标题/段落/结构组共用同一套留白。
             _PanelGroupRow(
               label: '文字',
-              height: 108,
-              child: _ActionGrid(
+              child: _ActionRow(
                 items: _inlineItems,
-                columns: 3,
                 active: active,
                 onPicked: onPick,
               ),
@@ -499,7 +499,7 @@ class _PanelGroupRow extends StatelessWidget {
   final Widget child;
 
   /// 分组行高：Aa 面板 54（48 卡片 + 上下各 3，相邻行卡片间距 6），
-  /// 文字组两行传 108；＋ 面板传 104（大卡）。
+  /// ＋ 面板传 104（大卡）。
   final double height;
 
   @override
@@ -564,58 +564,6 @@ class _ActionRow extends StatelessWidget {
               selected: active.contains(items[i].$1),
               onTap: () => onPicked(items[i].$1),
             ),
-          ),
-        ],
-      ],
-    );
-  }
-}
-
-/// 多行动作网格：固定 [columns] 列等宽，超出自动换行。
-///
-/// 行内样式 6 项用 3 列 × 2 行：列宽从一行 6 列的约 43dp 提到约 92dp，
-/// 「删除线 / 行内码」不再被省略号截断；不足一行时右侧留空占位，
-/// 保证列宽与其它行一致。
-class _ActionGrid extends StatelessWidget {
-  const _ActionGrid({
-    required this.items,
-    required this.active,
-    required this.onPicked,
-    required this.columns,
-  });
-
-  final List<(MarkdownCommand, IconData, String)> items;
-  final Set<MarkdownCommand> active;
-  final ValueChanged<MarkdownCommand> onPicked;
-  final int columns;
-
-  @override
-  Widget build(BuildContext context) {
-    final rows = <List<(MarkdownCommand, IconData, String)>>[];
-    for (var i = 0; i < items.length; i += columns) {
-      final end = i + columns < items.length ? i + columns : items.length;
-      rows.add(items.sublist(i, end));
-    }
-    return Column(
-      children: <Widget>[
-        for (var r = 0; r < rows.length; r++) ...<Widget>[
-          if (r > 0) const SizedBox(height: 6),
-          Row(
-            children: <Widget>[
-              for (var c = 0; c < columns; c++) ...<Widget>[
-                if (c > 0) const SizedBox(width: 6),
-                Expanded(
-                  child: c < rows[r].length
-                      ? _ActionCell(
-                          icon: rows[r][c].$2,
-                          label: rows[r][c].$3,
-                          selected: active.contains(rows[r][c].$1),
-                          onTap: () => onPicked(rows[r][c].$1),
-                        )
-                      : const SizedBox.shrink(),
-                ),
-              ],
-            ],
           ),
         ],
       ],
