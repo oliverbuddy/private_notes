@@ -352,10 +352,22 @@ class _BackupPageState extends State<BackupPage> {
                   ContentFrame(
                     child: Row(children: [
                       const AppBackButton(),
+                      // 与设置/关于/标签管理一致：点标题也能返回。
                       Expanded(
-                          child: Text('备份与恢复',
-                              style: AppText.sheetTitle
-                                  .copyWith(color: colors.text))),
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => Navigator.of(context).maybePop(),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 11,
+                            ),
+                            child: Text('备份与恢复',
+                                style: AppText.sheetTitle
+                                    .copyWith(color: colors.text)),
+                          ),
+                        ),
+                      ),
                       AppIconButton(
                           icon: Icons.info_outline_rounded,
                           tooltip: '备份说明',

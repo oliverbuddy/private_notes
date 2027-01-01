@@ -961,11 +961,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               const SizedBox(width: 4),
               // × 独立命中区（热区放大到整格）：清除是个高频轻动作，
               // 不该强迫用户再进弹层绕一圈。
-              GestureDetector(
-                behavior: HitTestBehavior.opaque,
+              AppPressable(
                 onTap: () => _repo.setActiveTag(null),
+                pressedScale: 0.9,
+                pressedOpacity: 0.6,
                 child: SizedBox(
-                  width: 18,
+                  width: 20,
                   height: 28,
                   child: Align(
                     alignment: Alignment.centerRight,
@@ -1037,8 +1038,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                       pressedScale: 0.92,
                       child: Padding(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 4,
-                          vertical: 8,
+                          horizontal: 6,
+                          vertical: 12,
                         ),
                         child: Icon(Icons.close_rounded,
                             size: AppIcon.chevron, color: colors.tertiary),
@@ -1054,7 +1055,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             pressedScale: 0.98,
             pressedOpacity: 0.7,
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
               child: Text(
                 '取消',
                 style: TextStyle(
@@ -1121,8 +1122,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                     onTap: _dismissBackupTip,
                     pressedScale: 0.92,
                     child: SizedBox(
-                      width: 36,
-                      height: 36,
+                      width: 40,
+                      height: 40,
                       child: Icon(Icons.close_rounded,
                           size: AppIcon.inline, color: colors.tertiary),
                     ),
@@ -1148,7 +1149,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 8,
-                        vertical: 6,
+                        vertical: 10,
                       ),
                       child: Text(
                         '去备份',

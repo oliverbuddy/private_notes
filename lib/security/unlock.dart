@@ -117,7 +117,6 @@ Future<String?> promptPinSheet(
                 children: <Widget>[
                   Text(
                     title,
-                    textAlign: TextAlign.center,
                     style: AppText.sheetTitle.copyWith(color: colors.text),
                   ),
                   const SizedBox(height: 18),

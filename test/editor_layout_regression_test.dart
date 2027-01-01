@@ -1370,7 +1370,11 @@ void main() {
       expect(find.text('复制路径'), findsNothing);
 
       // 返回详情，长按卡片仍出操作弹层（含「打开」主操作）。
-      await tester.pageBack();
+      // 预览页用全站统一的 AppBackButton（细线 chevron），不是 Material BackButton。
+      await tester.tap(find.descendant(
+        of: find.byType(AttachmentPreviewPage),
+        matching: find.byTooltip('返回'),
+      ));
       await _pumpFrames(tester, frames: 12);
       expect(find.text('附件 · 点击查看'), findsOneWidget);
 

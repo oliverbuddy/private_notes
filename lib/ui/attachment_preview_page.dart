@@ -6,7 +6,9 @@ import 'package:flutter/services.dart';
 import 'package:pdfrx/pdfrx.dart';
 
 import '../theme/app_theme.dart';
+import '../ui/app_icon_button.dart';
 import '../ui/pressable.dart';
+import '../ui/snack.dart';
 import '../util/attachment_viewer.dart';
 
 /// 应用内附件预览页：PDF（pdfrx）+ 纯文本（txt/csv/json/xml/html/log）。
@@ -79,9 +81,7 @@ class AttachmentPreviewPage extends StatelessWidget {
     if (failure == null || !context.mounted) {
       return;
     }
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(failure), behavior: SnackBarBehavior.floating),
-    );
+    showSnack(context, message: failure);
   }
 
   @override
@@ -94,6 +94,11 @@ class AttachmentPreviewPage extends StatelessWidget {
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         foregroundColor: colors.text,
+        automaticallyImplyLeading: false,
+        // 与全站页面同一套返回头：48 高、细线 chevron。
+        leading: const AppBackButton(),
+        leadingWidth: AppSize.navBar,
+        toolbarHeight: AppSize.navBar,
       ),
       body: _isPdf
           ? _buildPdfViewer(context, colors)
@@ -276,10 +281,23 @@ class _PreviewError extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            Icon(
-              Icons.description_outlined,
-              size: 40,
-              color: colors.tertiary,
+            // 与 [AppEmptyState] 同一套徽章规格：64 连续圆角 + 细描边。
+            Container(
+              width: 64,
+              height: 64,
+              decoration: ShapeDecoration(
+                color: colors.page,
+                shape: AppShape.outlined(
+                  AppRadius.badge,
+                  colors.chipBorder,
+                  width: 0.8,
+                ),
+              ),
+              child: Icon(
+                Icons.description_outlined,
+                size: 26,
+                color: colors.tertiary,
+              ),
             ),
             const SizedBox(height: 12),
             Text(

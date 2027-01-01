@@ -570,8 +570,8 @@ class _TableCellSheetState extends State<_TableCellSheet> {
                   pressedOpacity: 0.7,
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 6,
+                      horizontal: AppSpace.sm,
+                      vertical: 10,
                     ),
                     child: Text(
                       '取消',
@@ -612,10 +612,7 @@ class _TableCellSheetState extends State<_TableCellSheet> {
               alignment: Alignment.centerLeft,
               child: Text(
                 '表格操作',
-                style: TextStyle(
-                  fontSize: AppFontSize.label,
-                  color: colors.tertiary,
-                ),
+                style: AppText.caption.copyWith(color: colors.secondary),
               ),
             ),
             const SizedBox(height: 8),
@@ -700,7 +697,7 @@ class _TableCellSheetState extends State<_TableCellSheet> {
       pressedScale: 0.97,
       pressedOpacity: 0.7,
       child: Container(
-        height: 36,
+        height: AppSize.button,
         padding: const EdgeInsets.symmetric(horizontal: 10),
         decoration: ShapeDecoration(
           color: colors.surface2,

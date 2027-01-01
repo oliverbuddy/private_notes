@@ -75,7 +75,10 @@ class PinEntry extends StatelessWidget {
       mainAxisAlignment: MainAxisAlignment.center,
       children: <Widget>[
         for (var i = 0; i < maxLength; i++)
-          Container(
+          AnimatedContainer(
+            // 点亮/熄灭过渡一下，比硬切更有「按键已生效」的反馈。
+            duration: AppMotion.fast,
+            curve: AppMotion.decelerate,
             width: 10,
             height: 10,
             margin: const EdgeInsets.symmetric(horizontal: 6),

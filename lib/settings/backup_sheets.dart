@@ -224,14 +224,24 @@ Future<String?> showRestoreSourceMenu(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 6, 20, 2),
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpace.page,
+                  6,
+                  AppSpace.page,
+                  2,
+                ),
                 child: Text(
                   '从备份恢复',
                   style: AppText.sheetTitle.copyWith(color: colors.text),
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 20, 12),
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpace.page,
+                  4,
+                  AppSpace.page,
+                  12,
+                ),
                 child: Text(
                   '整库替换为备份里的笔记与附件，恢复前会保留当前快照。'
                   // 应用内备份会占手机存储：直接给出总占用，用户才知道
@@ -247,7 +257,12 @@ Future<String?> showRestoreSourceMenu(
               ),
               if (backups.isEmpty)
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 20, 12),
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpace.page,
+                    0,
+                    AppSpace.page,
+                    12,
+                  ),
                   child: Text(
                     '暂无应用内备份，可选择 ZIP 或加密备份（.xiaoji）。',
                     style: TextStyle(
@@ -296,9 +311,13 @@ class _ActionRow extends StatelessWidget {
     final AppColors colors = AppColors.of(context);
     return AppPressable(
       onTap: onTap,
+      pressedColor: AppPress.overlay(context),
       pressedScale: 1,
+      pressedOpacity: 1,
       child: Container(
-        padding: const EdgeInsets.fromLTRB(16, 11, 16, 11),
+        constraints: const BoxConstraints(minHeight: AppSize.actionRow),
+        padding: const EdgeInsets.symmetric(horizontal: AppSpace.lg),
+        alignment: Alignment.centerLeft,
         child: Row(
           children: <Widget>[
             if (icon != null) ...<Widget>[
@@ -331,8 +350,8 @@ class _Hairline extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       height: 0.5,
-      margin: const EdgeInsets.only(left: 20),
-      color: colors.dividerStrong,
+      margin: const EdgeInsets.only(left: AppSpace.lg),
+      color: colors.divider,
     );
   }
 }
@@ -354,9 +373,15 @@ class _BackupEntryRow extends StatelessWidget {
     final AppColors colors = AppColors.of(context);
     return AppPressable(
       onTap: onTap,
+      pressedColor: AppPress.overlay(context),
       pressedScale: 1,
+      pressedOpacity: 1,
       child: Container(
-        padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+        constraints: const BoxConstraints(minHeight: AppSize.actionRow),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpace.lg,
+          vertical: 8,
+        ),
         child: Row(
           children: <Widget>[
             Icon(_backupIcon(entry.kind),
@@ -486,8 +511,11 @@ class _BackupPasswordSheetState extends State<_BackupPasswordSheet> {
                     ? TextInputAction.next
                     : TextInputAction.done,
                 onSubmitted: widget.creating ? null : (_) => _submit(),
-                style:
-                    TextStyle(fontSize: AppFontSize.body, color: colors.text),
+                style: TextStyle(
+                  fontSize: AppFontSize.body,
+                  height: 1.3,
+                  color: colors.text,
+                ),
                 decoration: appFieldDecoration(context, hintText: '备份口令'),
               ),
               if (widget.creating) ...<Widget>[
@@ -497,8 +525,11 @@ class _BackupPasswordSheetState extends State<_BackupPasswordSheet> {
                   obscureText: true,
                   textInputAction: TextInputAction.done,
                   onSubmitted: (_) => _submit(),
-                  style:
-                      TextStyle(fontSize: AppFontSize.body, color: colors.text),
+                  style: TextStyle(
+                    fontSize: AppFontSize.body,
+                    height: 1.3,
+                    color: colors.text,
+                  ),
                   decoration: appFieldDecoration(context, hintText: '再次输入口令'),
                 ),
               ],

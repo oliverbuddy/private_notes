@@ -250,7 +250,7 @@ class _HeaderAction extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.symmetric(
           horizontal: AppSpace.sm,
-          vertical: 6,
+          vertical: 10,
         ),
         child: Text(
           label,

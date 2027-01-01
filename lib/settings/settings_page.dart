@@ -470,7 +470,7 @@ class _SettingsPageState extends State<SettingsPage> {
               onTap: () => Navigator.of(context).maybePop(),
               child: Padding(
                 padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 11),
                 child: Text(
                   '设置',
                   style: AppText.sheetTitle.copyWith(color: colors.text),

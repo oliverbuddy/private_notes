@@ -1784,7 +1784,12 @@ class _NewEditorPageState extends State<NewEditorPage>
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 6, 20, 4),
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpace.page,
+                  6,
+                  AppSpace.page,
+                  4,
+                ),
                 child: Text(
                   '目录',
                   style: AppText.sheetTitle.copyWith(color: colors.text),
@@ -1811,9 +1816,9 @@ class _NewEditorPageState extends State<NewEditorPage>
                             // 层级用缩进表达，不额外画连线：小记的标题最多三级，
                             // 缩进已经足够，加线条会让弹层变重。
                             padding: EdgeInsets.fromLTRB(
-                              20 + (entries[i].level - 1) * 14.0,
+                              AppSpace.page + (entries[i].level - 1) * 14.0,
                               7,
-                              20,
+                              AppSpace.page,
                               7,
                             ),
                             child: Text(
@@ -3406,10 +3411,10 @@ class _NewEditorPageState extends State<NewEditorPage>
 
   /// 没有可打开该格式的应用时的兜底弹层：分享 / 复制路径。
   Future<void> _showNoViewerActions(String path) async {
-    final AppColors colors = AppColors.of(context);
     final String? action = await showXiaojiSheet<String>(
       context: context,
       builder: (BuildContext sheetContext) {
+        final AppColors colors = AppColors.of(sheetContext);
         return SafeArea(
           top: false,
           child: Padding(
@@ -4730,14 +4735,17 @@ class _CodeCopyButton extends StatelessWidget {
         },
         pressedScale: 0.9,
         pressedOpacity: 0.6,
-        // 22 的图标 + 四周留白：手机上单指仍能点中，又不至于压住代码。
+        // 图标保持小号不压代码，热区向四周扩到 40×32：手机上单指也点得中。
         child: SizedBox(
-          width: 26,
-          height: 22,
-          child: Icon(
-            Icons.content_copy_rounded,
-            size: 14,
-            color: AppColors.of(context).tertiary,
+          width: 40,
+          height: 32,
+          child: Align(
+            alignment: Alignment.centerRight,
+            child: Icon(
+              Icons.content_copy_rounded,
+              size: 14,
+              color: AppColors.of(context).tertiary,
+            ),
           ),
         ),
       ),
@@ -5304,10 +5312,11 @@ class _VersionHistorySheet extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
+            const _PanelGrabber(),
             Padding(
               padding: const EdgeInsets.fromLTRB(
                 AppSpace.lg,
-                AppSpace.lg,
+                4,
                 AppSpace.lg,
                 AppSpace.sm,
               ),
@@ -5316,11 +5325,7 @@ class _VersionHistorySheet extends StatelessWidget {
                 children: <Widget>[
                   Text(
                     '历史版本',
-                    style: TextStyle(
-                      fontSize: AppFontSize.subtitle,
-                      fontWeight: AppWeight.semibold,
-                      color: colors.text,
-                    ),
+                    style: AppText.sheetTitle.copyWith(color: colors.text),
                   ),
                   const SizedBox(height: 4),
                   Text(
@@ -5355,7 +5360,7 @@ class _VersionHistorySheet extends StatelessWidget {
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
                         horizontal: AppSpace.lg,
-                        vertical: AppSpace.md,
+                        vertical: 14,
                       ),
                       child: Row(
                         children: <Widget>[
@@ -5430,20 +5435,17 @@ class _VersionPreviewSheet extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
+              const _PanelGrabber(),
               Padding(
                 padding: const EdgeInsets.fromLTRB(
                   AppSpace.lg,
-                  AppSpace.lg,
+                  4,
                   AppSpace.lg,
                   AppSpace.sm,
                 ),
                 child: Text(
                   formatEditorTime(time),
-                  style: TextStyle(
-                    fontSize: AppFontSize.subtitle,
-                    fontWeight: AppWeight.semibold,
-                    color: colors.text,
-                  ),
+                  style: AppText.sheetTitle.copyWith(color: colors.text),
                 ),
               ),
               Flexible(
@@ -5494,6 +5496,27 @@ class _VersionPreviewSheet extends StatelessWidget {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 底部大面板的抓手：与 [showXiaojiSheet] 同一规格（36×5、主文字色 22%）。
+class _PanelGrabber extends StatelessWidget {
+  const _PanelGrabber();
+
+  @override
+  Widget build(BuildContext context) {
+    final AppColors colors = AppColors.of(context);
+    return Center(
+      child: Container(
+        width: 36,
+        height: 5,
+        margin: const EdgeInsets.only(top: 6, bottom: 8),
+        decoration: BoxDecoration(
+          color: colors.text.withValues(alpha: 0.22),
+          borderRadius: BorderRadius.circular(AppRadius.grabber),
         ),
       ),
     );

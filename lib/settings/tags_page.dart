@@ -147,6 +147,7 @@ class TagsPage extends StatelessWidget {
                     itemCount: names.length,
                     separatorBuilder: (_, __) => Divider(
                       height: 0.5,
+                      thickness: 0.5,
                       color: colors.divider,
                     ),
                     itemBuilder: (BuildContext context, int index) {
@@ -339,7 +340,7 @@ class TagsPage extends StatelessWidget {
               onTap: () => Navigator.of(context).maybePop(),
               child: Padding(
                 padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 11),
                 child: Text(
                   '标签管理',
                   style: AppText.sheetTitle.copyWith(color: colors.text),

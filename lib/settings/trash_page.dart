@@ -187,7 +187,7 @@ class _TrashPageState extends State<TrashPage> {
               onTap: () => Navigator.of(context).maybePop(),
               child: Padding(
                 padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 11),
                 child: Text(
                   '回收站',
                   style: AppText.sheetTitle.copyWith(color: colors.text),
@@ -202,8 +202,8 @@ class _TrashPageState extends State<TrashPage> {
                 pressedOpacity: 0.7,
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 6,
+                    horizontal: AppSpace.sm,
+                    vertical: 10,
                   ),
                   child: Text(
                     '清空',
@@ -254,6 +254,9 @@ class _TrashTile extends StatelessWidget {
 
     return AppPressable(
       onTap: onTap,
+      pressedColor: AppPress.overlay(context),
+      pressedScale: 1,
+      pressedOpacity: 1,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(
           AppSpace.lg,
@@ -310,8 +313,8 @@ class _TrashTile extends StatelessWidget {
               pressedOpacity: 0.7,
               child: Padding(
                 padding: const EdgeInsets.symmetric(
-                  horizontal: 8,
-                  vertical: 10,
+                  horizontal: 10,
+                  vertical: 11,
                 ),
                 child: Text(
                   '恢复',

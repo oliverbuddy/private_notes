@@ -216,14 +216,14 @@ List<InlineSpan> markdownSpans(
     if (quote != null) {
       final int depth = '>'.allMatches(quote.group(1)!).length.clamp(1, 6);
       final style = base.copyWith(
-        // 与详情页引用块同一个文字浓度（AppQuote 用 0.8）。
+        // 与详情页引用块同一套中性浅底 + 灰色竖条（AppQuote / QuoteBlock）。
         color: colors.text.withValues(alpha: 0.8),
-        backgroundColor: colors.accentBg,
+        backgroundColor: colors.surface2,
         height: 1.6,
       );
       spans.add(TextSpan(
         text: ' ${'▍' * depth}',
-        style: style.copyWith(color: colors.accent.withValues(alpha: 0.55)),
+        style: style.copyWith(color: colors.secondary.withValues(alpha: 0.55)),
       ));
       spans.add(const TextSpan(text: ' '));
       spans.addAll(_inline(quote.group(2)!, style, colors));
@@ -517,7 +517,7 @@ class CodeLanguageBadge extends StatelessWidget {
       child: Text(
         label,
         style: TextStyle(
-          fontSize: 10,
+          fontSize: AppFontSize.micro,
           height: 1.25,
           letterSpacing: 0.2,
           color: colors.tertiary,

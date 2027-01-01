@@ -104,6 +104,14 @@ Future<T?> showXiaojiPanel<T>({
     isScrollControlled: true,
     constraints:
         wide ? const BoxConstraints(maxWidth: kXiaojiSheetMaxWidth) : null,
+    // 曲线与 showXiaojiSheet 一致（减速进、加速出），只沿用框架默认的面板时长，
+    // 免得历史版本/预览这类高面板进出比普通弹层更拖沓。
+    sheetAnimationStyle: const AnimationStyle(
+      duration: Duration(milliseconds: 250),
+      reverseDuration: Duration(milliseconds: 200),
+      curve: AppMotion.decelerate,
+      reverseCurve: AppMotion.accelerate,
+    ),
     builder: builder,
   );
 }

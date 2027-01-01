@@ -171,7 +171,7 @@ class _AboutPageState extends State<AboutPage> {
         Text(
           '构建 $xiaojiBuildTag',
           style: TextStyle(
-            fontSize: 10,
+            fontSize: AppFontSize.micro,
             height: 1.2,
             letterSpacing: 0.2,
             color: colors.tertiary.withValues(alpha: 0.7),
@@ -195,7 +195,7 @@ class _AboutPageState extends State<AboutPage> {
               onTap: () => Navigator.of(context).maybePop(),
               child: Padding(
                 padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 11),
                 child: Text(
                   '关于',
                   style: AppText.sheetTitle.copyWith(color: colors.text),
@@ -223,7 +223,7 @@ class _AboutPageState extends State<AboutPage> {
         return SafeArea(
           top: false,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 18),
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
