@@ -181,19 +181,7 @@ class _TrashPageState extends State<TrashPage> {
         child: Row(
           children: <Widget>[
             const AppBackButton(),
-            // 标题与箭头同属「返回」热区：点标题也能返回（主流桌面应用惯例）。
-            GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () => Navigator.of(context).maybePop(),
-              child: Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 11),
-                child: Text(
-                  '回收站',
-                  style: AppText.sheetTitle.copyWith(color: colors.text),
-                ),
-              ),
-            ),
+            const AppBackTitle('回收站'),
             const Spacer(),
             if (_entries.isNotEmpty)
               AppPressable(

@@ -73,6 +73,34 @@ class AppIconButton extends StatelessWidget {
   }
 }
 
+/// 和返回键共用 48dp 中线；让字号决定文字高度，不用上下内边距挤压行盒。
+class AppBackTitle extends StatelessWidget {
+  const AppBackTitle(this.title, {super.key});
+
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => Navigator.of(context).maybePop(),
+      child: Container(
+        height: AppSize.navBar,
+        padding: const EdgeInsets.symmetric(horizontal: AppSpace.sm),
+        alignment: Alignment.centerLeft,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            title,
+            maxLines: 1,
+            style: AppText.sheetTitle.copyWith(color: AppColors.of(context).text),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// 全站统一的返回按钮。
 ///
 /// 鸿蒙返回图标是细线 chevron（24vp、1.5vp 描边），不是 iOS 的粗箭头。

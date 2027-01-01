@@ -314,7 +314,11 @@ class _SettingsPageState extends State<SettingsPage> {
 
             return Column(
               children: <Widget>[
-                _buildHeader(context, colors),
+                const ContentFrame(
+                  child: Row(
+                    children: <Widget>[AppBackButton(), AppBackTitle('设置')],
+                  ),
+                ),
                 Expanded(
                   // 平板/宽屏上限宽居中（统一走 ContentFrame）
                   child: ContentFrame(
@@ -452,33 +456,6 @@ class _SettingsPageState extends State<SettingsPage> {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (BuildContext context) => const AboutPage(),
-      ),
-    );
-  }
-
-  Widget _buildHeader(BuildContext context, AppColors colors) {
-    // 与内容同一版心：宽屏下返回键/标题不再贴着窗口左缘。
-    return ContentFrame(
-      child: SizedBox(
-        height: AppSize.navBar,
-        child: Row(
-          children: <Widget>[
-            const AppBackButton(),
-            // 标题与箭头同属「返回」热区：点标题也能返回（主流桌面应用惯例）。
-            GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () => Navigator.of(context).maybePop(),
-              child: Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 11),
-                child: Text(
-                  '设置',
-                  style: AppText.sheetTitle.copyWith(color: colors.text),
-                ),
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }

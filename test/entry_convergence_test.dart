@@ -9,7 +9,10 @@ import 'package:xiaoji/home/home_page.dart';
 import 'package:xiaoji/models/note.dart';
 import 'package:xiaoji/models/note_settings.dart';
 import 'package:xiaoji/settings/about_page.dart';
+import 'package:xiaoji/settings/backup_page.dart';
 import 'package:xiaoji/settings/settings_page.dart';
+import 'package:xiaoji/settings/tags_page.dart';
+import 'package:xiaoji/settings/trash_page.dart';
 import 'package:xiaoji/theme/app_theme.dart';
 
 /// 入口收敛回归：把「入口按实现位置摆」改成「入口按用户任务摆」。
@@ -136,6 +139,30 @@ void main() {
     expect(find.text('数据与隐私'), findsNothing);
     expect(find.text('存放位置'), findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('设置各页放大字体后标题不裁切，返回箭头中线不跳动', (tester) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final repository = await _openRepository(tester);
+    final positions = <String, List<double>>{};
+    for (final (title, page) in [
+      ('设置', SettingsPage(repository: repository)),
+      ('备份与恢复', BackupPage(repository: repository)),
+      ('回收站', TrashPage(repository: repository)),
+      ('标签管理', TagsPage(repository: repository)),
+      ('关于', const AboutPage()),
+    ]) {
+      await tester.pumpWidget(MaterialApp(theme: AppTheme.light(), home: page));
+      await _pumpFrames(tester);
+      final text = tester.getRect(find.text(title));
+      final back = tester.getCenter(find.byTooltip('返回'));
+      positions[title] = [text.left, text.height, text.center.dy, back.dy];
+    }
+    for (final entry in positions.entries) {
+      expect(entry.value, [positions['设置']!.first, closeTo(34, 1), 24, 24],
+          reason: '标题左缘、行高、标题中线、返回键中线：$positions');
+    }
   });
 
   testWidgets('设置页备份入口进入独立页面', (WidgetTester tester) async {

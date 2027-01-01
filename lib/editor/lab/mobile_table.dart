@@ -299,13 +299,18 @@ class _MobileTableState extends State<MobileTable> {
       decoration: rowDecoration,
       children: <Widget>[
         for (var c = 0; c < row.length; c++)
-          DecoratedBox(
-            decoration: rowDecoration != null
-                ? const BoxDecoration()
-                : row[c].decoration ?? const BoxDecoration(),
-            child: Padding(
-              padding: row[c].padding,
-              child: _buildCell(context, row[c], rowIndex, c),
+          TableCell(
+            verticalAlignment: rowIndex == 0
+                ? TableCellVerticalAlignment.middle
+                : TableCellVerticalAlignment.top,
+            child: DecoratedBox(
+              decoration: rowDecoration != null
+                  ? const BoxDecoration()
+                  : row[c].decoration ?? const BoxDecoration(),
+              child: Padding(
+                padding: row[c].padding,
+                child: _buildCell(context, row[c], rowIndex, c),
+              ),
             ),
           ),
       ],
@@ -527,6 +532,8 @@ class _TableCellSheet extends StatefulWidget {
 }
 
 class _TableCellSheetState extends State<_TableCellSheet> {
+  static const double _actionWidth = 80;
+
   late final TextEditingController _controller =
       TextEditingController(text: widget.initialText);
 
@@ -554,148 +561,140 @@ class _TableCellSheetState extends State<_TableCellSheet> {
       child: SafeArea(
         top: false,
         child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(16, 2, 16, 12),
+          padding: const EdgeInsets.fromLTRB(
+            AppSpace.page, 0, AppSpace.page, AppSpace.md,
+          ),
           child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            Row(
-              children: <Widget>[
-                Expanded(
-                  child: Text(
-                    '第 ${widget.rowIndex + 1} 行 · 第 ${widget.columnIndex + 1} 列',
-                    style: AppText.sheetTitle.copyWith(color: colors.text),
-                  ),
-                ),
-                AppPressable(
-                  onTap: () => Navigator.of(context).pop(),
-                  pressedScale: 0.96,
-                  pressedOpacity: 0.7,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpace.sm,
-                      vertical: 9,
-                    ),
-                    child: Text(
-                      '取消',
-                      style: TextStyle(
-                        fontSize: AppFontSize.body,
-                        fontWeight: AppWeight.medium,
-                        color: colors.secondary,
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Row(
+                children: <Widget>[
+                  Expanded(
+                    child: FittedBox(
+                      alignment: Alignment.centerLeft,
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        '第 ${widget.rowIndex + 1} 行 · 第 ${widget.columnIndex + 1} 列',
+                        style: AppText.sheetTitle.copyWith(color: colors.text),
                       ),
                     ),
                   ),
-                ),
-              ],
-            ),
-            // 输入框与「保存」并排：主路径压成一行，键盘弹起时整张弹层
-            // 仍能完整落在键盘上沿，不用滚动才能点到保存（用户反馈不够紧凑）。
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: <Widget>[
-                Expanded(
-                  child: TextField(
-                    controller: _controller,
-                    autofocus: true,
-                    minLines: 1,
-                    maxLines: 3,
-                    textInputAction: TextInputAction.newline,
-                    style: TextStyle(
-                      fontSize: AppFontSize.body,
-                      height: 1.5,
-                      color: colors.text,
-                    ),
-                    decoration:
-                        appFieldDecoration(context, hintText: '单元格内容'),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                SizedBox(
-                  width: 68,
-                  child: AppSheetButton(
-                    label: '保存',
-                    background: colors.accent,
-                    foreground: colors.page,
-                    onTap: () => _close(_TableCellAction.save),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: <Widget>[
-                Expanded(
-                  child: Text(
-                    '表格操作',
-                    style: AppText.caption.copyWith(color: colors.secondary),
-                  ),
-                ),
-                // 删除表格收进分区标题行右端：既比单独占一行紧凑，
-                // 又和插入/删除行列这些常用操作拉开距离，减少误触。
-                AppPressable(
-                  onTap: () => _close(_TableCellAction.deleteTable),
-                  pressedScale: 0.97,
-                  pressedOpacity: 0.7,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 9,
-                    ),
-                    child: Text(
-                      '删除表格',
-                      style: TextStyle(
-                        fontSize: AppFontSize.label,
-                        fontWeight: AppWeight.medium,
-                        color: colors.danger,
+                  AppPressable(
+                    onTap: () => Navigator.of(context).pop(),
+                    pressedScale: 0.96,
+                    pressedOpacity: 0.7,
+                    child: SizedBox(
+                      width: _actionWidth,
+                      height: AppSize.button,
+                      child: Center(
+                        child: Text(
+                          '取消',
+                          style: AppText.body.copyWith(
+                            fontWeight: AppWeight.medium,
+                            color: colors.secondary,
+                          ),
+                        ),
                       ),
                     ),
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: <Widget>[
-                _op(
-                  Icons.arrow_upward_rounded,
-                  '上方插入行',
-                  () => _close(_TableCellAction.insertRowAbove),
-                ),
-                _op(
-                  Icons.arrow_downward_rounded,
-                  '下方插入行',
-                  () => _close(_TableCellAction.insertRowBelow),
-                ),
-                _op(
-                  Icons.delete_outline_rounded,
-                  '删除行',
-                  canDeleteRow
-                      ? () => _close(_TableCellAction.deleteRow)
-                      : null,
-                ),
-                _op(
-                  Icons.arrow_back_rounded,
-                  '左侧插入列',
-                  () => _close(_TableCellAction.insertColumnLeft),
-                ),
-                _op(
-                  Icons.arrow_forward_rounded,
-                  '右侧插入列',
-                  () => _close(_TableCellAction.insertColumnRight),
-                ),
-                _op(
-                  Icons.delete_outline_rounded,
-                  '删除列',
-                  canDeleteColumn
-                      ? () => _close(_TableCellAction.deleteColumn)
-                      : null,
-                ),
-              ],
-            ),
-          ],
-        ),
+                ],
+              ),
+              const SizedBox(height: AppSpace.sm),
+              Row(
+                spacing: AppSpace.sm,
+                children: <Widget>[
+                  Expanded(
+                    child: TextField(
+                      controller: _controller,
+                      autofocus: true,
+                      minLines: 1,
+                      maxLines: 3,
+                      textInputAction: TextInputAction.newline,
+                      style: AppText.body.copyWith(color: colors.text),
+                      decoration: appFieldDecoration(context, hintText: '单元格内容')
+                          .copyWith(
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: AppSpace.sm,
+                        ),
+                      ),
+                    ),
+                  ),
+                  SizedBox(
+                    width: _actionWidth,
+                    child: AppSheetButton(
+                      label: '保存',
+                      background: colors.accent,
+                      foreground: colors.page,
+                      onTap: () => _close(_TableCellAction.save),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSpace.sm),
+              Row(
+                children: <Widget>[
+                  Expanded(
+                    child: Text(
+                      '表格操作',
+                      style: AppText.caption.copyWith(color: colors.secondary),
+                    ),
+                  ),
+                  AppPressable(
+                    onTap: () => _close(_TableCellAction.deleteTable),
+                    pressedScale: 0.97,
+                    pressedOpacity: 0.7,
+                    child: SizedBox(
+                      width: _actionWidth,
+                      height: AppSize.button,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          '删除表格',
+                          style: TextStyle(
+                            fontSize: AppFontSize.label,
+                            fontWeight: AppWeight.medium,
+                            color: colors.danger,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSpace.xs),
+              Row(
+                spacing: AppSpace.sm,
+                children: <Widget>[
+                  Expanded(child: _op(Icons.arrow_upward_rounded, '上方插入行',
+                      _TableCellAction.insertRowAbove)),
+                  Expanded(child: _op(Icons.arrow_downward_rounded, '下方插入行',
+                      _TableCellAction.insertRowBelow)),
+                  SizedBox(
+                    width: _actionWidth,
+                    child: _op(Icons.delete_outline_rounded, '删除行',
+                        canDeleteRow ? _TableCellAction.deleteRow : null),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSpace.sm),
+              Row(
+                spacing: AppSpace.sm,
+                children: <Widget>[
+                  Expanded(child: _op(Icons.arrow_back_rounded, '左侧插入列',
+                      _TableCellAction.insertColumnLeft)),
+                  Expanded(child: _op(Icons.arrow_forward_rounded, '右侧插入列',
+                      _TableCellAction.insertColumnRight)),
+                  SizedBox(
+                    width: _actionWidth,
+                    child: _op(Icons.delete_outline_rounded, '删除列',
+                        canDeleteColumn ? _TableCellAction.deleteColumn : null),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -703,17 +702,17 @@ class _TableCellSheetState extends State<_TableCellSheet> {
 
   /// 一个小号操作按钮：禁用态（最后一列/最后一行）置灰，而不是隐藏 ——
   /// 位置固定，用户下次找得到。
-  Widget _op(IconData icon, String label, VoidCallback? onTap) {
+  Widget _op(IconData icon, String label, _TableCellAction? action) {
     final AppColors colors = AppColors.of(context);
-    final bool enabled = onTap != null;
+    final bool enabled = action != null;
     return AppPressable(
-      onTap: onTap,
+      onTap: enabled ? () => _close(action) : null,
       enabled: enabled,
       pressedScale: 0.97,
       pressedOpacity: 0.7,
       child: Container(
         height: AppSize.button,
-        padding: const EdgeInsets.symmetric(horizontal: 10),
+        padding: const EdgeInsets.symmetric(horizontal: AppSpace.xs),
         decoration: ShapeDecoration(
           color: colors.surface2,
           shape: AppShape.outlined(
@@ -722,19 +721,24 @@ class _TableCellSheetState extends State<_TableCellSheet> {
           ),
         ),
         child: Row(
-          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          spacing: AppSpace.xs,
           children: <Widget>[
             Icon(
               icon,
               size: AppIcon.inline,
               color: enabled ? colors.text : colors.tertiary,
             ),
-            const SizedBox(width: 6),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: AppFontSize.caption,
-                color: enabled ? colors.text : colors.tertiary,
+            Flexible(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  style: AppText.caption.copyWith(
+                    color: enabled ? colors.text : colors.tertiary,
+                  ),
+                ),
               ),
             ),
           ],

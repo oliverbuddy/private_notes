@@ -513,14 +513,19 @@ class _PanelGroupRow extends StatelessWidget {
             padding: const EdgeInsets.only(left: AppSpace.lg, right: 8),
             child: SizedBox(
               width: labelWidth,
-              child: Text(
-                label,
-                style: TextStyle(
-                  fontSize: AppFontSize.caption,
-                  height: 1,
-                  letterSpacing: 0.4,
-                  fontWeight: AppWeight.medium,
-                  color: colors.secondary,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  style: TextStyle(
+                    fontSize: AppFontSize.caption,
+                    height: 1,
+                    letterSpacing: 0.4,
+                    fontWeight: AppWeight.medium,
+                    color: colors.secondary,
+                  ),
                 ),
               ),
             ),
@@ -645,7 +650,7 @@ class _HeadingCell extends StatelessWidget {
         // 与动作卡同高同宽：标题行也落在同一套网格里，不再「文字大小
         // 各占一块、和下面的图标行对不齐」。
         height: 48,
-        padding: const EdgeInsets.symmetric(horizontal: 10),
+        padding: const EdgeInsets.symmetric(horizontal: AppSpace.xs),
         alignment: Alignment.center,
         // 未选中铺一层浅暖灰卡面，选中换主色浅底：整行读起来是一组
         // 可按压的分段控件，而不是几段孤立的文字。
@@ -653,13 +658,17 @@ class _HeadingCell extends StatelessWidget {
           color: selected ? colors.accentBg : colors.pageAlt,
           shape: AppShape.continuous(AppRadius.card),
         ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: fontSize,
-            height: 1.1,
-            fontWeight: bold ? AppWeight.semibold : AppWeight.regular,
-            color: selected ? colors.accent : colors.text,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            label,
+            maxLines: 1,
+            style: TextStyle(
+              fontSize: fontSize,
+              height: 1.1,
+              fontWeight: bold ? AppWeight.semibold : AppWeight.regular,
+              color: selected ? colors.accent : colors.text,
+            ),
           ),
         ),
       ),
@@ -697,7 +706,7 @@ class _ActionCell extends StatelessWidget {
       child: Container(
         // 与标题卡同高同宽：图标行与标题行完全对齐。
         height: 48,
-        padding: const EdgeInsets.symmetric(horizontal: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 3),
         alignment: Alignment.center,
         decoration: ShapeDecoration(
           color: selected ? colors.accentBg : colors.pageAlt,
@@ -707,13 +716,11 @@ class _ActionCell extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
             Icon(icon, size: AppIcon.action, color: foreground),
-            // 图标与文字之间从 4 收到 2：系统字号放到 2.0 时 22+2+24=48
-            // 正好等于卡片高度，不会再纵向溢出；正常字号几乎看不出差别。
             const SizedBox(height: 2),
-            // 窄屏 + 大字号时「减少缩进」这类四字标签会比卡片宽：
-            // 只缩小字号、保留完整文字，不出现省略号（与工具栏的分工一致）。
+            // 固定文字区高度，长标签缩放时不改变上方图标的中心线。
             SizedBox(
               width: double.infinity,
+              height: 16,
               child: FittedBox(
                 fit: BoxFit.scaleDown,
                 child: Text(

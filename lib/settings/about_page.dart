@@ -51,7 +51,11 @@ class _AboutPageState extends State<AboutPage> {
       body: SafeArea(
         child: Column(
           children: <Widget>[
-            _buildHeader(context, colors),
+            const ContentFrame(
+              child: Row(
+                children: <Widget>[AppBackButton(), AppBackTitle('关于')],
+              ),
+            ),
             Expanded(
               // 平板/宽屏上限宽居中，与设置页保持同一套版心。
               child: ContentFrame(
@@ -178,33 +182,6 @@ class _AboutPageState extends State<AboutPage> {
           ),
         ),
       ],
-    );
-  }
-
-  Widget _buildHeader(BuildContext context, AppColors colors) {
-    // 与内容同一版心：宽屏下返回键/标题不再贴着窗口左缘。
-    return ContentFrame(
-      child: SizedBox(
-        height: AppSize.navBar,
-        child: Row(
-          children: <Widget>[
-            const AppBackButton(),
-            // 标题与箭头同属「返回」热区：点标题也能返回（主流桌面应用惯例）。
-            GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () => Navigator.of(context).maybePop(),
-              child: Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 11),
-                child: Text(
-                  '关于',
-                  style: AppText.sheetTitle.copyWith(color: colors.text),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 

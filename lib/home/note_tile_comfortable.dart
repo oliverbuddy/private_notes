@@ -403,7 +403,7 @@ class _SummaryMarkdown extends StatelessWidget {
         // 间距巨大」。折叠后段落之间只留 6dp，卡片节奏和正文段落一致
         // 但更紧凑（卡片是预览，不是阅读页）。
         bool pendingBlank = false;
-        for (final _SummaryBlock block in blocks) {
+        for (final (i, block) in blocks.indexed) {
           if (remaining <= 0) {
             break;
           }
@@ -435,22 +435,47 @@ class _SummaryMarkdown extends StatelessWidget {
             continue;
           }
           if (block.isQuote) {
-            children.add(
-              _buildQuote(block.text, remaining, block.quoteDepth),
+            final quoteStyle = style.copyWith(
+              fontSize: AppQuote.fontSize,
+              height: AppQuote.height,
+              letterSpacing: AppQuote.letterSpacing,
+              color: colors.text.withValues(alpha: 0.8),
             );
-            remaining -= _measureLines(
+            final lines = _measureLines(
               context,
               block.text,
-              style.copyWith(
-                fontSize: AppQuote.fontSize,
-                height: AppQuote.height,
-                letterSpacing: AppQuote.letterSpacing,
-                leadingDistribution: TextLeadingDistribution.even,
-              ),
-              constraints.maxWidth,
+              quoteStyle,
+              constraints.maxWidth -
+                  QuoteBlock.textInset(block.quoteDepth) -
+                  AppQuote.padHorizontal,
               remaining,
               textScaler,
             );
+            final above = i > 0 && blocks[i - 1].isQuote;
+            final below = lines < remaining &&
+                i + 1 < blocks.length &&
+                blocks[i + 1].isQuote;
+            children.add(
+              Padding(
+                padding: EdgeInsets.only(
+                  top: above ? 0 : 2,
+                  bottom: below ? 0 : 2,
+                ),
+                child: QuoteBlock(
+                  depth: block.quoteDepth,
+                  continuesAbove: above,
+                  continuesBelow: below,
+                  child: Text.rich(
+                    TextSpan(
+                      children: markdownSpans(block.text, quoteStyle, colors),
+                    ),
+                    maxLines: remaining,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ),
+            );
+            remaining -= lines;
             continue;
           }
           final List<InlineSpan> spans = markdownSpans(
@@ -582,41 +607,11 @@ class _SummaryMarkdown extends StatelessWidget {
     );
   }
 
-  /// 引用块：外壳与详情编辑器共用 [QuoteBlock]（连竖条圆角都一致）。
-  ///
-  /// [depth] 是嵌套层数：`> >` 在详情页画两根竖条，摘要也对齐同一层数。
-  Widget _buildQuote(String text, int lineBudget, int depth) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: QuoteBlock(
-        depth: depth,
-        child: Text.rich(
-          TextSpan(
-            children: markdownSpans(
-              text,
-              style.copyWith(
-                fontSize: AppQuote.fontSize,
-                height: AppQuote.height,
-                letterSpacing: AppQuote.letterSpacing,
-                leadingDistribution: TextLeadingDistribution.even,
-                color: colors.text.withValues(alpha: 0.8),
-              ),
-              colors,
-            ),
-          ),
-          maxLines: lineBudget,
-          overflow: TextOverflow.ellipsis,
-        ),
-      ),
-    );
-  }
-
   /// 把行分成「普通行」「连续引用行」「代码块」三组，保持原始顺序。
   List<_SummaryBlock> _split(String text) {
     final List<_SummaryBlock> blocks = <_SummaryBlock>[];
     final List<String> lines = <String>[];
     final List<String> codeLines = <String>[];
-    bool inQuote = false;
     int quoteDepth = 0;
     bool inCode = false;
 
@@ -624,11 +619,7 @@ class _SummaryMarkdown extends StatelessWidget {
       if (lines.isEmpty) {
         return;
       }
-      blocks.add(_SummaryBlock(
-        text: lines.join('\n'),
-        isQuote: inQuote,
-        quoteDepth: inQuote ? quoteDepth : 0,
-      ));
+      blocks.add(_SummaryBlock(text: lines.join('\n'), quoteDepth: quoteDepth));
       lines.clear();
       quoteDepth = 0;
     }
@@ -653,7 +644,6 @@ class _SummaryMarkdown extends StatelessWidget {
       if (trimmedLeft.startsWith('```')) {
         if (!inCode) {
           flush();
-          inQuote = false;
           inCode = true;
           codeLines.add(line);
         } else {
@@ -673,7 +663,6 @@ class _SummaryMarkdown extends StatelessWidget {
       // 之后的正文不属于引用（用户强调摘要里不能把空白行吃掉）。
       if (trimmedLeft.isEmpty) {
         flush();
-        inQuote = false;
         // 首行是空行时不产生空隙（excerptSource 已裁掉首尾空行，
         // 这里再防一手），其余每个空行都算一行空隙。
         if (blocks.isNotEmpty) {
@@ -686,7 +675,6 @@ class _SummaryMarkdown extends StatelessWidget {
       final RegExpMatch? attachment = _attachmentLine.firstMatch(trimmedLeft);
       if (attachment != null && _isLocalFileLink(attachment.group(2)!)) {
         flush();
-        inQuote = false;
         blocks.add(_SummaryBlock.attachment(attachment.group(1)!.trim()));
         continue;
       }
@@ -694,23 +682,15 @@ class _SummaryMarkdown extends StatelessWidget {
       // 的 lazy continuation（实测 `> 甲` 的下一行 `乙` 会解析成独立段落），
       // 详情页也就把它们渲染成两块；摘要跟着只认 `>`，两边才一致。
       final RegExpMatch? quoteMatch = _quoteLine.firstMatch(line);
-      final bool quote = quoteMatch != null;
-      if (quote != inQuote) {
+      final depth = quoteMatch == null
+          ? 0
+          : '>'.allMatches(quoteMatch.group(1)!).length.clamp(1, 6);
+      // 同层合并，层级变化时另起一段，不能按最深的一行缩进整块。
+      if (depth != quoteDepth) {
         flush();
-        inQuote = quote;
+        quoteDepth = depth;
       }
-      if (quote) {
-        // 所有 `>` 标记都由 QuoteBlock 的竖条表现：这里剥干净（含嵌套层），
-        // 只把层数交给 QuoteBlock，避免正文里再出现行内 ▍ 和重复底色。
-        final int depth =
-            '>'.allMatches(quoteMatch.group(1)!).length.clamp(1, 6);
-        if (depth > quoteDepth) {
-          quoteDepth = depth;
-        }
-        lines.add(quoteMatch.group(2)!);
-      } else {
-        lines.add(line);
-      }
+      lines.add(quoteMatch?.group(2) ?? line);
     }
     flush();
     flushCode();
@@ -740,17 +720,13 @@ String _clipSummaryCodeLine(String line) {
 }
 
 class _SummaryBlock {
-  const _SummaryBlock({
-    required this.text,
-    required this.isQuote,
-    this.quoteDepth = 0,
-  })  : attachmentName = null,
+  const _SummaryBlock({required this.text, required this.quoteDepth})
+      : attachmentName = null,
         isBlank = false,
         isCode = false;
 
   const _SummaryBlock.attachment(this.attachmentName)
       : text = '',
-        isQuote = false,
         quoteDepth = 0,
         isBlank = false,
         isCode = false;
@@ -758,7 +734,6 @@ class _SummaryBlock {
   /// 空行：渲染成一行空隙，保留用户有意留出的段落间隔。
   const _SummaryBlock.blank()
       : text = '',
-        isQuote = false,
         quoteDepth = 0,
         attachmentName = null,
         isBlank = true,
@@ -766,14 +741,13 @@ class _SummaryBlock {
 
   /// 代码块（含围栏）：交给阅读态组件渲染成整宽卡片。
   const _SummaryBlock.code(this.text)
-      : isQuote = false,
-        quoteDepth = 0,
+      : quoteDepth = 0,
         attachmentName = null,
         isBlank = false,
         isCode = true;
 
   final String text;
-  final bool isQuote;
+  bool get isQuote => quoteDepth > 0;
 
   /// 引用嵌套层数（非引用块为 0）：`> >` 为 2，对应两根竖条。
   final int quoteDepth;

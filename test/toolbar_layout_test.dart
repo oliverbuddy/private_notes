@@ -102,6 +102,45 @@ void main() {
     });
   }
 
+  testWidgets('Aa 面板窄屏大字下同排图标和标签分别对齐', (tester) async {
+    await _pump(
+      tester,
+      MarkdownTextStylePanel(active: const {MarkdownCommand.bold}, onPick: (_) {}),
+      320,
+      1.3,
+    );
+    for (final row in [
+      ['待办', '无序', '有序', '引用'],
+      ['加粗', '删除线', '行内码', '高亮', '链接'],
+      ['分隔线', '代码块', '表格', '缩进', '减少缩进'],
+    ]) {
+      final icons = <double>[];
+      final labels = <double>[];
+      for (final label in row) {
+        final card = find.widgetWithText(AppPressable, label);
+        final icon = find.descendant(of: card, matching: find.byType(Icon));
+        icons.add(tester.getCenter(icon).dy);
+        labels.add(tester.getCenter(find.text(label)).dy);
+      }
+      expect(icons, everyElement(closeTo(icons.first, 0.5)), reason: '$row 图标未对齐');
+      expect(labels, everyElement(closeTo(labels.first, 0.5)), reason: '$row 标签未对齐');
+    }
+  });
+
+  testWidgets('Aa 面板放大字体后分组名和标题按钮仍为单行', (tester) async {
+    await _pump(
+      tester,
+      MarkdownTextStylePanel(active: const <MarkdownCommand>{}, onPick: (_) {}),
+      320,
+      1.5,
+    );
+    for (final label in ['标题', '段落', '文字', '结构', '正文', 'H1', 'H2', 'H3']) {
+      final paragraph = tester.renderObject<RenderParagraph>(find.text(label));
+      expect(paragraph.size.height, lessThan(30), reason: '$label 不应换行');
+      expect(paragraph.didExceedMaxLines, isFalse);
+    }
+  });
+
   testWidgets('附件面板 320dp + 1.3 字号不溢出', (WidgetTester tester) async {
     await _pump(
       tester,

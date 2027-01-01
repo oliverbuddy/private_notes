@@ -24,7 +24,9 @@ MarkdownTableViewModel styledViewModel(String markdown) {
     <String, dynamic>{
       Styles.textStyle: const TextStyle(
         fontSize: AppFontSize.body,
+        height: 1.7,
         letterSpacing: 0.3,
+        leadingDistribution: TextLeadingDistribution.even,
       ),
       Styles.inlineTextStyler: defaultInlineTextStyler,
       TableStyles.cellPadding: const CascadingPadding.symmetric(
@@ -217,6 +219,30 @@ void main() {
       }
     });
 
+    testWidgets('长短表头共享垂直中线，数据行仍从顶部读起', (tester) async {
+      const long = '这是一个需要换行的较长标题';
+      const markdown = '| $long | 数量 |\n| --- | --- |\n| $long | 3 |';
+      final offsets = <double>[];
+      for (final table in [
+        MobileTable(componentKey: GlobalKey(), viewModel: styledViewModel(markdown)),
+        const NoteTablePreview(rows: [[long, '数量'], [long, '3']]),
+      ]) {
+        await tester.pumpWidget(MaterialApp(
+          theme: AppTheme.light(),
+          home: Scaffold(body: SizedBox(width: 300, child: table)),
+        ));
+        final texts = find.descendant(
+          of: find.byType(Table), matching: find.byType(RichText),
+        );
+        final cells = List.generate(4, (i) => tester.getRect(texts.at(i)));
+        expect(cells[0].height, greaterThan(cells[1].height));
+        offsets.add(cells[0].center.dy - cells[1].center.dy);
+        expect(cells[2].top, closeTo(cells[3].top, 0.5));
+        expect(cells[1].left, closeTo(cells[3].left, 0.5));
+      }
+      expect(offsets, everyElement(closeTo(0, 0.5)), reason: '详情、首页的表头中线偏差');
+    });
+
     testWidgets('表头底色画在整行上：部分标题换行时其他标题格不露白',
         (WidgetTester tester) async {
       const String markdown =
@@ -230,7 +256,8 @@ void main() {
       // 表头各格自己不再上色：格子的底色只到文字高度，行高被别的格子
       // 撑高后下面就会露白。
       for (final Widget cell in header.children) {
-        expect((cell as DecoratedBox).decoration, const BoxDecoration());
+        final box = (cell as TableCell).child as DecoratedBox;
+        expect(box.decoration, const BoxDecoration());
       }
       // 数据行没有底色。
       expect(
@@ -296,8 +323,14 @@ void main() {
       final Table detail = await pump(
         MobileTable(componentKey: GlobalKey(), viewModel: viewModel),
       );
+      final double detailWidth = tester.getSize(find.byType(Table)).width;
       final Table preview =
           await pump(NoteTablePreview(rows: rows, maxWidth: 360));
+      expect(
+        tester.getSize(find.byType(Table)).width,
+        closeTo(detailWidth, 0.5),
+        reason: '宽表只裁切，不挤压实际列宽导致首页和详情的分隔线错位',
+      );
 
       final int columns = detail.children.first.children.length;
       for (var i = 0; i < columns; i++) {

@@ -156,8 +156,14 @@ void main() {
     });
     await _pumpHome(tester, repository);
 
-    final QuoteBlock quote = tester.widget<QuoteBlock>(find.byType(QuoteBlock));
-    expect(quote.depth, 2, reason: '> > 应交给 QuoteBlock 画两根竖条');
+    final quotes = find.byType(QuoteBlock);
+    expect(
+      tester.widgetList<QuoteBlock>(quotes).map((quote) => quote.depth),
+      [1, 2],
+      reason: '外层一根竖条、内层两根，不能把外层一起右移',
+    );
+    expect(tester.getRect(quotes.first).bottom,
+        closeTo(tester.getRect(quotes.last).top, 0.5));
     expect(
       find.textContaining('▍', findRichText: true),
       findsNothing,

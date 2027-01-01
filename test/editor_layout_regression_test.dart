@@ -23,6 +23,7 @@ import 'package:xiaoji/editor/note_image_share.dart';
 import 'package:xiaoji/models/note.dart';
 import 'package:xiaoji/theme/app_theme.dart';
 import 'package:xiaoji/ui/attachment_preview_page.dart';
+import 'package:xiaoji/ui/pressable.dart';
 import 'package:xiaoji/ui/quote_block.dart';
 import 'package:xiaoji/ui/tag_chip.dart';
 
@@ -1217,6 +1218,7 @@ void main() {
       tester.view.physicalSize = const Size(360, 640);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
 
       final NoteRepository repository =
           await _createRepository(tester, 'xiaoji_table_keyboard_');
@@ -1245,6 +1247,33 @@ void main() {
         lessThanOrEqualTo(640 - 300),
         reason: '单元格输入框不能被输入法挡住',
       );
+      Rect button(String label) =>
+          tester.getRect(find.widgetWithText(AppPressable, label));
+      expect(button('保存').height, closeTo(field.height, 0.5));
+      for (final (width, scale) in [(360.0, 1.0), (320.0, 1.3), (412.0, 1.5)]) {
+        tester.view.physicalSize = Size(width, 640);
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        await tester.pumpAndSettle();
+        final input = tester.getRect(find.byType(TextField));
+        final save = button('保存');
+        expect(save.center.dy, closeTo(input.center.dy, 0.5));
+        for (final label in ['取消', '删除表格', '删除行', '删除列']) {
+          expect(button(label).center.dx, closeTo(save.center.dx, 0.5));
+        }
+        for (final row in [
+          ['上方插入行', '下方插入行', '删除行'],
+          ['左侧插入列', '右侧插入列', '删除列'],
+        ]) {
+          final cells = row.map(button).toList();
+          expect(cells.first.left, closeTo(input.left, 0.5));
+          expect(cells[1].right, closeTo(input.right, 0.5));
+          expect(cells.last.right, closeTo(save.right, 0.5));
+          expect(cells.first.width, closeTo(cells[1].width, 0.5));
+          expect(cells.map((cell) => cell.center.dy),
+              everyElement(closeTo(cells.first.center.dy, 0.5)));
+          expect(cells.last.bottom, lessThanOrEqualTo(640 - 300));
+        }
+      }
       // 紧凑布局：整张弹层收在键盘上沿之上，标题不贴屏幕顶，
       // 「删除表格」等次要操作也能直接看到、不用先滚动。
       expect(
@@ -2200,8 +2229,9 @@ void main() {
       expect(headerRow.color, isNot(AppColors.dark.pageAlt));
       for (final TableRow row in table.children) {
         for (final Widget cell in row.children) {
+          final box = (cell as TableCell).child as DecoratedBox;
           expect(
-            (cell as DecoratedBox).decoration,
+            box.decoration,
             const BoxDecoration(),
             reason: '整行同一底色时单元格不应再单独上色，否则会露白',
           );

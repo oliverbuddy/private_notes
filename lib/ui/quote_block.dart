@@ -30,6 +30,11 @@ class QuoteBlock extends StatelessWidget {
   /// 嵌套层级（1 = 单层）。每深一层多一条竖条，正文相应右移。
   final int depth;
 
+  static double textInset(int depth) =>
+      AppQuote.padHorizontal +
+      (AppQuote.barWidth + AppQuote.nestGap) * depth.clamp(1, 6) -
+      AppQuote.nestGap;
+
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
@@ -47,9 +52,7 @@ class QuoteBlock extends StatelessWidget {
             color: colors.surface2,
             // 内容让出全部竖条与层间留白的宽度，文字才不会压在竖条上。
             padding: EdgeInsets.fromLTRB(
-              AppQuote.padHorizontal +
-                  (AppQuote.barWidth + AppQuote.nestGap) * bars -
-                  AppQuote.nestGap,
+              textInset(depth),
               continuesAbove ? 0 : AppQuote.padVertical,
               AppQuote.padHorizontal,
               continuesBelow ? 0 : AppQuote.padVertical,

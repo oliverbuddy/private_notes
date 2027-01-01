@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show OverflowBoxFit;
 
 import '../theme/app_theme.dart';
 import 'table_columns.dart';
@@ -97,19 +98,15 @@ class NoteTablePreview extends StatelessWidget {
                 if (!layout.overflows(available)) {
                   return table;
                 }
-                // 裁到卡片宽度：左边对齐，右边超出的部分直接不显示。
-                //
-                // 这里只能裁切、不能滚动，也不能用 OverflowBox 撑宽：列表
-                // 卡片的父级高度约束是无限的（ListView 不知道子项多高），
-                // OverflowBox 在 performResize 时会把高度算成 Infinity 直接
-                // 抛异常 —— release 下整张卡片变成空白且高度无穷大，用户
-                // 看到的就是列表滚到一半停住、后面的笔记全都不显示
-                // （真机 464 宽时必现，测试默认 800 宽表格不溢出所以一直
-                // 没测到）。详情页有自己的横向滚动，预览不参与滚动，
-                // 因此也不加渐隐：与详情页的表格观感保持一致。
-                return SizedBox(
-                  width: available,
-                  child: ClipRect(child: table),
+                // 仅放开横向约束，避免卡片把分隔线挤到左侧。列表高度无界，
+                // 必须跟随子表的实际高度，不能用 OverflowBox 默认的最大高度。
+                return ClipRect(
+                  child: OverflowBox(
+                    fit: OverflowBoxFit.deferToChild,
+                    alignment: Alignment.topLeft,
+                    maxWidth: layout.total,
+                    child: table,
+                  ),
                 );
               },
             ),
@@ -145,20 +142,25 @@ class NoteTablePreview extends StatelessWidget {
             ),
             children: <Widget>[
               for (var column = 0; column < columns; column++)
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: _cellHorizontalPadding,
-                    vertical: _cellVerticalPadding,
-                  ),
-                  child: Text(
-                    column < rows[row].length ? rows[row][column] : '',
-                    style: textStyle.copyWith(
-                      fontWeight: row == 0
-                          ? AppWeight.semibold
-                          : AppWeight.regular,
+                TableCell(
+                  verticalAlignment: row == 0
+                      ? TableCellVerticalAlignment.middle
+                      : TableCellVerticalAlignment.top,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: _cellHorizontalPadding,
+                      vertical: _cellVerticalPadding,
                     ),
-                    maxLines: _cellMaxLines,
-                    overflow: TextOverflow.ellipsis,
+                    child: Text(
+                      column < rows[row].length ? rows[row][column] : '',
+                      style: textStyle.copyWith(
+                        fontWeight: row == 0
+                            ? AppWeight.semibold
+                            : AppWeight.regular,
+                      ),
+                      maxLines: _cellMaxLines,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                 ),
             ],
